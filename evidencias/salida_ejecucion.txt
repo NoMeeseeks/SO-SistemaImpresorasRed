@@ -1,0 +1,30 @@
+$ python3 src/main.py
+1 impresora libre, 2 usuarios al mismo tiempo
+
+=== Tipo básico SIN sincronización ===
+  Ana obtuvo una impresora
+  Luis obtuvo una impresora
+  Impresoras libres al final: 0
+  Usuarios con impresora: 2 (esperado: 1)
+  Resultado: INCONSISTENTE
+
+=== Tipo básico CON mutex ===
+  Ana no obtuvo impresora (debe esperar)
+  Luis obtuvo una impresora
+  Impresoras libres al final: 0
+  Usuarios con impresora: 1 (esperado: 1)
+  Resultado: CORRECTO
+
+=== Tipo complejo SIN sincronización ===
+  Ana obtuvo IMP-2
+  Luis obtuvo IMP-2
+  Estado final: {'IMP-1': 'Pedro', 'IMP-2': 'Ana'}
+  Usuarios con impresora: 2 (esperado: 1)
+  Resultado: INCONSISTENTE
+
+=== Tipo complejo CON mutex ===
+  Ana no obtuvo impresora (debe esperar)
+  Luis obtuvo IMP-2
+  Estado final: {'IMP-1': 'Pedro', 'IMP-2': 'Luis'}
+  Usuarios con impresora: 1 (esperado: 1)
+  Resultado: CORRECTO
