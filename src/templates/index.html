@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistema de Impresoras en Red</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="encabezado">
+    <div class="contenedor">
+      <p class="sobretitulo">Sistemas Operativos · Sistema de Impresoras en Red</p>
+      <h1>¿Qué pasa cuando varias personas imprimen al mismo tiempo?</h1>
+      <p class="descripcion">
+        En una oficina hay pocas impresoras y varias personas mandan a imprimir a la vez.
+        Un programa decide qué impresora le toca a cada una. Si dos personas revisan las impresoras
+        <strong>exactamente al mismo tiempo</strong>, las dos pueden quedarse con la misma.
+        Aquí puedes probarlo tú mismo.
+      </p>
+
+      <details class="glosario">
+        <summary>¿Qué significan las palabras técnicas?</summary>
+        <dl>
+          <dt>Hilo</dt>
+          <dd>Una tarea que el programa ejecuta en paralelo con otras. Aquí cada persona es un hilo.</dd>
+          <dt>Recurso compartido</dt>
+          <dd>La información que todos los hilos leen y modifican: cuántas impresoras están libres o quién tiene cada una.</dd>
+          <dt>Sección crítica</dt>
+          <dd>El momento en que un hilo revisa el recurso y lo actualiza. Si dos hilos están ahí a la vez, hay problemas.</dd>
+          <dt>Condición de carrera</dt>
+          <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, dos personas con la misma impresora.</dd>
+          <dt>Mutex (candado)</dt>
+          <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan su turno. En Python es <code>threading.Lock</code>.</dd>
+        </dl>
+      </details>
+    </div>
+  </header>
+
+  <main class="contenedor">
+    <form id="formulario" class="panel" autocomplete="off">
+
+      <section class="paso">
+        <h2><span class="numero">1</span> ¿Cómo guarda el programa la información de las impresoras?</h2>
+        <div class="opciones">
+          <label class="opcion">
+            <input type="radio" name="tipo" value="basico" checked>
+            <span class="opcion-cuerpo">
+              <span class="opcion-icono" aria-hidden="true">🔢</span>
+              <strong>Un contador</strong>
+              <span>Solo sabe <em>cuántas</em> impresoras están libres. Ejemplo: <code>libres = 1</code></span>
+              <span class="opcion-tecnico">Recurso de tipo básico (int)</span>
+            </span>
+          </label>
+          <label class="opcion">
+            <input type="radio" name="tipo" value="complejo">
+            <span class="opcion-cuerpo">
+              <span class="opcion-icono" aria-hidden="true">📋</span>
+              <strong>Una lista con nombres</strong>
+              <span>Sabe <em>qué impresora</em> tiene cada persona. Ejemplo: <code>IMP-1: Pedro, IMP-2: libre</code></span>
+              <span class="opcion-tecnico">Recurso de tipo complejo (dict)</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section class="paso">
+        <h2><span class="numero">2</span> ¿Protegemos el acceso con un candado?</h2>
+        <div class="opciones">
+          <label class="opcion">
+            <input type="radio" name="mutex" value="sin" checked>
+            <span class="opcion-cuerpo">
+              <span class="opcion-icono" aria-hidden="true">🔓</span>
+              <strong>Sin candado</strong>
+              <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo.</span>
+              <span class="opcion-tecnico">Sin sincronización</span>
+            </span>
+          </label>
+          <label class="opcion">
+            <input type="radio" name="mutex" value="mutex">
+            <span class="opcion-cuerpo">
+              <span class="opcion-icono" aria-hidden="true">🔒</span>
+              <strong>Con candado</strong>
+              <span>Solo una persona a la vez puede revisar y cambiar la información; las demás esperan su turno.</span>
+              <span class="opcion-tecnico">Con mutex (threading.Lock)</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section class="paso">
+        <h2><span class="numero">3</span> ¿Cuántas personas y cuántas impresoras libres?</h2>
+        <div class="contadores">
+          <div class="contador">
+            <span class="contador-titulo">👤 Personas que mandan a imprimir</span>
+            <div class="contador-control">
+              <button type="button" class="menos" data-campo="usuarios" aria-label="Quitar una persona">−</button>
+              <output id="valor-usuarios">2</output>
+              <button type="button" class="mas" data-campo="usuarios" aria-label="Agregar una persona">+</button>
+            </div>
+            <span class="contador-tecnico">Hilos</span>
+          </div>
+          <div class="contador">
+            <span class="contador-titulo">🖨️ Impresoras libres</span>
+            <div class="contador-control">
+              <button type="button" class="menos" data-campo="impresoras_libres" aria-label="Quitar una impresora">−</button>
+              <output id="valor-impresoras_libres">1</output>
+              <button type="button" class="mas" data-campo="impresoras_libres" aria-label="Agregar una impresora">+</button>
+            </div>
+            <span class="contador-tecnico">Recursos disponibles</span>
+          </div>
+        </div>
+        <p class="consejo">💡 Para ver el problema con claridad, empieza con <strong>2 personas y 1 impresora</strong>:
+          solo una debería quedarse con ella.</p>
+      </section>
+
+      <details class="avanzado">
+        <summary>Opciones avanzadas</summary>
+        <div class="parametros">
+          <label>
+            <span>Tiempo entre revisar y actualizar (ms)</span>
+            <input type="number" name="pausa_ms" value="10"
+                   min="{{ limites.pausa_ms[0] }}" max="{{ limites.pausa_ms[1] }}">
+            <small>Con 0 ms el error casi nunca aparece; con 10 ms aparece siempre que no hay candado.</small>
+          </label>
+          <label>
+            <span>Repeticiones</span>
+            <input type="number" name="repeticiones" value="20"
+                   min="{{ limites.repeticiones[0] }}" max="{{ limites.repeticiones[1] }}">
+            <small>Cuántas veces se repite la simulación para comprobar que el resultado no es casualidad.</small>
+          </label>
+        </div>
+      </details>
+
+      <div class="acciones">
+        <button type="submit" id="boton-simular" class="boton-principal">▶ Simular</button>
+        <button type="button" id="boton-comparar" class="boton-secundario">Comparar las 4 combinaciones</button>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </form>
+
+    <section id="resultado" class="panel" hidden aria-live="polite"></section>
+    <section id="comparacion" class="panel" hidden></section>
+  </main>
+
+  <footer class="contenedor pie">
+    Hecho en Python: hilos con <code>threading.Thread</code>, candado con <code>threading.Lock</code>, interfaz con Flask.
+  </footer>
+
+  <script>
+    window.LIMITES = {{ limites | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
