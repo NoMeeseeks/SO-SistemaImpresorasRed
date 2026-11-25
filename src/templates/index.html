@@ -4,188 +4,238 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sistema de Impresoras en Red</title>
+  <meta name="color-scheme" content="light dark">
+  {% if fuentes_locales %}
+  <style>
+    @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
+      src: url("{{ url_for('static', filename='fonts/BarlowCondensed-Bold.ttf') }}") format("truetype"); }
+    @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 400; font-display: swap;
+      src: url("{{ url_for('static', filename='fonts/AtkinsonHyperlegible-Regular.ttf') }}") format("truetype"); }
+    @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 700; font-display: swap;
+      src: url("{{ url_for('static', filename='fonts/AtkinsonHyperlegible-Bold.ttf') }}") format("truetype"); }
+  </style>
+  {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='documento.css') }}">
+  <script type="importmap">{"imports": {"three": "{{ three_url }}"}}</script>
+  <link rel="modulepreload" href="{{ three_url }}">
 </head>
 <body>
-  <header class="encabezado">
-    <div class="contenedor">
-      <p class="sobretitulo">Sistemas Operativos · Sistema de Impresoras en Red</p>
-      <h1>¿Qué pasa cuando varias personas imprimen al mismo tiempo?</h1>
-      <p class="descripcion">
-        En una oficina hay pocas impresoras y varias personas mandan a imprimir a la vez.
-        Un programa decide qué impresora le toca a cada una; cuando alguien termina, la devuelve
-        para que la use la siguiente persona. Si dos personas revisan las impresoras
-        <strong>casi al mismo tiempo</strong>, las dos pueden quedarse con la misma y sus
-        documentos salen mezclados. Con candado, en cambio, cada una espera su turno, imprime y devuelve
-        la impresora hasta que todas terminan. Aquí puedes probar ambas cosas y ver el ciclo completo:
-        pedir, esperar, imprimir y devolver.
-      </p>
+  <!-- Glifos de trazo (1.5 px) usados en pantalla y en el impreso; nada de emojis como iconos. -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="g-contador" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="1"/><path d="M9 7v10M15 7v10M5.5 12h1M11.5 12h1M17.5 12h1"/></symbol>
+      <symbol id="g-lista" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="1"/><path d="M9 3h6v3H9zM8.5 10.5h7M8.5 14.5h7M8.5 18h4"/></symbol>
+      <symbol id="g-candado-abierto" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/><path d="M12 15v2"/></symbol>
+      <symbol id="g-candado" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/></symbol>
+      <symbol id="g-carro" viewBox="0 0 24 24"><rect x="5" y="9" width="13" height="7"/><path d="M18 9h2v7h-2M3 6h2v10M7.5 9V6h8v3"/><circle cx="8.5" cy="19" r="1.6"/><circle cx="15" cy="19" r="1.6"/></symbol>
+      <symbol id="g-prensa" viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="9" rx="1"/><circle cx="8" cy="6" r="2.2"/><circle cx="16" cy="6" r="2.2"/><path d="M7 14h10M7 17h6"/></symbol>
+      <symbol id="g-barrera" viewBox="0 0 24 24"><path d="M4 21V5M4 9h16v3H4z"/><path d="M8 9l-2 3M12 9l-2 3M16 9l-2 3M20 9l-2 3"/></symbol>
+      <symbol id="g-carril" viewBox="0 0 24 24"><path d="M5 21V3M19 21V3"/><path d="M9 7h6M9 12h6M9 17h6"/></symbol>
+      <symbol id="g-hoja" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+      <symbol id="g-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+      <symbol id="g-mal" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="g-aviso" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 17.3v.7"/></symbol>
+      <symbol id="g-campana" viewBox="0 0 24 24"><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/></symbol>
+      <symbol id="g-fila" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="2"/><circle cx="12" cy="6.5" r="2"/><circle cx="18" cy="6.5" r="2"/><path d="M3.5 21v-6a2.5 2.5 0 0 1 5 0v6M9.5 21v-6a2.5 2.5 0 0 1 5 0v6M15.5 21v-6a2.5 2.5 0 0 1 5 0v6"/></symbol>
+      <symbol id="g-reintento" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+      <symbol id="g-ojo" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="g-devolver" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/></symbol>
+      <symbol id="g-salida" viewBox="0 0 24 24"><path d="M14 4h6v16h-6"/><path d="M10 8l-4 4 4 4M6 12h9"/></symbol>
+      <symbol id="g-espera" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 4 6 4 9s-4 4-4 9M16 3c0 5-4 6-4 9s4 4 4 9"/></symbol>
+      <symbol id="g-idea" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.6.5-.9 1.2-1 2.1h-5c-.1-.9-.4-1.6-1-2.1A6 6 0 0 1 12 3z"/></symbol>
+      <symbol id="g-pliego" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1"/><path d="M6 15h12v6H6z"/></symbol>
+      <symbol id="g-mesa" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="11" rx="1"/><path d="M6 16v4M18 16v4M6 9h3M12 9h3M6 12h5"/></symbol>
+    </defs>
+  </svg>
 
-      <details class="glosario">
-        <summary>¿Qué significan las palabras técnicas?</summary>
-        <dl>
-          <dt>Hilo</dt>
-          <dd>Una tarea que el programa ejecuta en paralelo con otras. Aquí cada persona es un hilo.</dd>
-          <dt>Recurso compartido</dt>
-          <dd>La información que todos los hilos leen y modifican: cuántas impresoras están libres o quién tiene cada una.</dd>
-          <dt>Sección crítica</dt>
-          <dd>El momento en que un hilo revisa el recurso y lo actualiza (al tomar una impresora o al devolverla). Si dos hilos están ahí a la vez, hay problemas.</dd>
-          <dt>Condición de carrera</dt>
-          <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, dos personas con la misma impresora.</dd>
-          <dt>Mutex (candado)</dt>
-          <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan a que lo suelten. En Python es <code>threading.Lock</code>; aquí se crea explícitamente (<code>self.mutex</code>) y se le pasa a <code>threading.Condition(self.mutex)</code>, que lo usa como su candado.</dd>
-          <dt>Fila de turnos (variable de condición)</dt>
-          <dd>Lista de quienes esperan impresora, en orden de llegada: cada persona toma un número de turno al pedir y solo el turno más bajo puede tomar una impresora libre. Quien no encuentra impresora se duerme en la fila; quien devuelve una impresora avisa a la fila. En Python: números de turno + <code>threading.Condition</code> (<code>wait()</code> / <code>notify_all()</code>).</dd>
-          <dt>Semáforo</dt>
-          <dd>Contador de impresoras libres con dos operaciones: pedir (resta 1, o espera si está en 0) y devolver (suma 1 y avisa). El candado + la fila + el contador forman un semáforo con turnos (FIFO). Python trae <code>threading.Semaphore</code>, pero no garantiza el orden de llegada ni deja ver la fila; por eso aquí la fila es explícita.</dd>
-          <dt>Espera activa</dt>
-          <dd>Lo que pasa sin sincronización: el hilo que no encontró impresora vuelve a preguntar una y otra vez hasta ver una libre. No hay fila ni avisos.</dd>
-        </dl>
-      </details>
+  <div class="pagina">
+    <div class="columna-texto">
+      <header class="encabezado" data-capitulo="pupitre">
+        <p class="sobretitulo">Sistemas Operativos · Sistema de Impresoras en Red</p>
+        <h1>¿Qué pasa cuando varias personas imprimen al mismo tiempo?</h1>
+        <p class="descripcion">
+          En una oficina hay pocas impresoras y varias personas mandan a imprimir a la vez.
+          Un programa decide qué impresora le toca a cada una; cuando alguien termina, la devuelve
+          para que la use la siguiente persona. Si dos personas revisan las impresoras
+          <strong>casi al mismo tiempo</strong>, las dos pueden quedarse con la misma y sus
+          documentos salen mezclados. Con candado, en cambio, cada una espera su turno, imprime y devuelve
+          la impresora hasta que todas terminan. Aquí puedes probar ambas cosas y ver el ciclo completo:
+          pedir, esperar, imprimir y devolver.
+        </p>
+
+        <details class="glosario">
+          <summary>¿Qué significan las palabras técnicas?</summary>
+          <dl>
+            <dt>Hilo</dt>
+            <dd>Una tarea que el programa ejecuta en paralelo con otras. Aquí cada persona es un hilo.</dd>
+            <dt>Recurso compartido</dt>
+            <dd>La información que todos los hilos leen y modifican: cuántas impresoras están libres o quién tiene cada una.</dd>
+            <dt>Sección crítica</dt>
+            <dd>El momento en que un hilo revisa el recurso y lo actualiza (al tomar una impresora o al devolverla). Si dos hilos están ahí a la vez, hay problemas.</dd>
+            <dt>Condición de carrera</dt>
+            <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, dos personas con la misma impresora.</dd>
+            <dt>Mutex (candado)</dt>
+            <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan a que lo suelten. En Python es <code>threading.Lock</code>; aquí se crea explícitamente (<code>self.mutex</code>) y se le pasa a <code>threading.Condition(self.mutex)</code>, que lo usa como su candado.</dd>
+            <dt>Fila de turnos (variable de condición)</dt>
+            <dd>Lista de quienes esperan impresora, en orden de llegada: cada persona toma un número de turno al pedir y solo el turno más bajo puede tomar una impresora libre. Quien no encuentra impresora se duerme en la fila; quien devuelve una impresora avisa a la fila. En Python: números de turno + <code>threading.Condition</code> (<code>wait()</code> / <code>notify_all()</code>).</dd>
+            <dt>Semáforo</dt>
+            <dd>Contador de impresoras libres con dos operaciones: pedir (resta 1, o espera si está en 0) y devolver (suma 1 y avisa). El candado + la fila + el contador forman un semáforo con turnos (FIFO). Python trae <code>threading.Semaphore</code>, pero no garantiza el orden de llegada ni deja ver la fila; por eso aquí la fila es explícita.</dd>
+            <dt>Espera activa</dt>
+            <dd>Lo que pasa sin sincronización: el hilo que no encontró impresora vuelve a preguntar una y otra vez hasta ver una libre. No hay fila ni avisos.</dd>
+          </dl>
+        </details>
+      </header>
+
+      <main class="contenedor">
+        <form id="formulario" class="panel formulario" autocomplete="off" novalidate>
+
+          <section class="paso" data-paso="tipo" data-capitulo="pupitre">
+            <h2><span class="numero">1</span> <span class="pregunta">¿Cómo guarda el programa la información de las impresoras?</span></h2>
+            <div class="opciones">
+              <label class="opcion">
+                <input type="radio" name="tipo" value="basico" checked>
+                <span class="opcion-cuerpo">
+                  <svg class="glifo opcion-icono" aria-hidden="true"><use href="#g-contador"/></svg>
+                  <strong>Un contador</strong>
+                  <span>Solo sabe <em>cuántas</em> impresoras están libres. Ejemplo: <code>libres = 1</code></span>
+                  <span class="opcion-tecnico">Recurso de tipo básico (int)</span>
+                </span>
+              </label>
+              <label class="opcion">
+                <input type="radio" name="tipo" value="complejo">
+                <span class="opcion-cuerpo">
+                  <svg class="glifo opcion-icono" aria-hidden="true"><use href="#g-lista"/></svg>
+                  <strong>Una lista con nombres</strong>
+                  <span>Sabe <em>qué impresora</em> tiene cada persona. Ejemplo: <code>IMP-1: Pedro, IMP-2: libre</code></span>
+                  <span class="opcion-tecnico">Recurso de tipo complejo (dict)</span>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <section class="paso" data-paso="mutex" data-capitulo="barrera">
+            <h2><span class="numero">2</span> <span class="pregunta">¿Protegemos el acceso con un candado?</span></h2>
+            <div class="opciones">
+              <label class="opcion">
+                <input type="radio" name="mutex" value="sin" checked>
+                <span class="opcion-cuerpo">
+                  <svg class="glifo opcion-icono" aria-hidden="true"><use href="#g-candado-abierto"/></svg>
+                  <strong>Sin candado</strong>
+                  <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo. Quien no encuentra impresora vuelve a preguntar una y otra vez.</span>
+                  <span class="opcion-tecnico">Sin sincronización (espera activa)</span>
+                </span>
+              </label>
+              <label class="opcion">
+                <input type="radio" name="mutex" value="mutex">
+                <span class="opcion-cuerpo">
+                  <svg class="glifo opcion-icono" aria-hidden="true"><use href="#g-candado"/></svg>
+                  <strong>Con candado y fila</strong>
+                  <span>Solo una persona a la vez puede revisar y cambiar la información. Quien no encuentra impresora se pone en la fila y le avisan cuando se devuelve una.</span>
+                  <span class="opcion-tecnico">Mutex + variable de condición (threading.Condition): un semáforo con turnos</span>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <section class="paso" data-paso="cantidad" data-capitulo="planta">
+            <h2><span class="numero">3</span> <span class="pregunta">¿Cuántas personas y cuántas impresoras libres?</span></h2>
+            <div class="contadores">
+              <div class="contador">
+                <span class="contador-titulo"><svg class="glifo" aria-hidden="true"><use href="#g-carro"/></svg> Personas que mandan a imprimir</span>
+                <div class="contador-control">
+                  <button type="button" class="menos" data-campo="usuarios" aria-label="Quitar una persona">−</button>
+                  <output id="valor-usuarios">2</output>
+                  <button type="button" class="mas" data-campo="usuarios" aria-label="Agregar una persona">+</button>
+                </div>
+                <span class="contador-tecnico">Hilos</span>
+              </div>
+              <div class="contador">
+                <span class="contador-titulo"><svg class="glifo" aria-hidden="true"><use href="#g-prensa"/></svg> Impresoras libres</span>
+                <div class="contador-control">
+                  <button type="button" class="menos" data-campo="impresoras_libres" aria-label="Quitar una impresora">−</button>
+                  <output id="valor-impresoras_libres">1</output>
+                  <button type="button" class="mas" data-campo="impresoras_libres" aria-label="Agregar una impresora">+</button>
+                </div>
+                <span class="contador-tecnico">Recursos disponibles</span>
+              </div>
+            </div>
+            <p class="consejo"><svg class="glifo" aria-hidden="true"><use href="#g-idea"/></svg> Para ver el error: <strong>2 personas y 1 impresora, sin candado</strong>. Para ver la fila y
+              los turnos: <strong>3 personas y 1 impresora, con candado</strong>. Lo correcto es que impriman una tras otra y
+              que al final todas las impresoras queden libres.</p>
+          </section>
+
+          <details class="avanzado">
+            <summary>Opciones avanzadas</summary>
+            <div class="parametros">
+              <label>
+                <span>Tiempo entre revisar y actualizar (ms)</span>
+                <input type="number" name="pausa_ms" value="10"
+                       min="{{ limites.pausa_ms[0] }}" max="{{ limites.pausa_ms[1] }}">
+                <small>Lo que tarda un hilo dentro de la sección crítica. Con 0 ms el error casi nunca aparece; con 10 ms aparece siempre que no hay candado.</small>
+              </label>
+              <label>
+                <span>Tiempo por página (ms)</span>
+                <input type="number" name="tiempo_pagina_ms" value="20"
+                       min="{{ limites.tiempo_pagina_ms[0] }}" max="{{ limites.tiempo_pagina_ms[1] }}">
+                <small>Cuánto tarda en imprimirse cada página. Cada persona imprime 1, 2 o 3 páginas.</small>
+              </label>
+              <label>
+                <span>Tiempo entre llegadas (ms)</span>
+                <input type="number" name="llegada_ms" value="5"
+                       min="{{ limites.llegada_ms[0] }}" max="{{ limites.llegada_ms[1] }}">
+                <small>0 = todas llegan exactamente a la vez; 5 = llega una cada 5 ms (así el orden de llegada es Ana, Luis, María…). Con 15 ms se ve qué pasa cuando alguien devuelve una impresora y varias esperan.</small>
+              </label>
+              <label>
+                <span>Cada cuánto vuelve a preguntar (ms, sin candado)</span>
+                <input type="number" name="reintento_ms" value="5"
+                       min="{{ limites.reintento_ms[0] }}" max="{{ limites.reintento_ms[1] }}">
+                <small>Sin fila, la persona que no encontró impresora insiste cada tanto hasta que haya una.</small>
+              </label>
+              <label>
+                <span>Repeticiones</span>
+                <input type="number" name="repeticiones" value="10"
+                       min="{{ limites.repeticiones[0] }}" max="{{ limites.repeticiones[1] }}">
+                <small>Cuántas veces se repite la simulación para comprobar que el resultado no es casualidad.</small>
+              </label>
+            </div>
+          </details>
+
+          <div class="preajustes">
+            <span class="preajustes-titulo">Escenarios recomendados (configuran todo y simulan):</span>
+            <button type="button" class="boton-secundario" data-preajuste="choque-tomar"><svg class="glifo" aria-hidden="true"><use href="#g-candado-abierto"/></svg> Dos personas chocan al tomar la impresora</button>
+            <button type="button" class="boton-secundario" data-preajuste="choque-devolver"><svg class="glifo" aria-hidden="true"><use href="#g-candado-abierto"/></svg> Dos esperan y chocan al tomar la impresora que otra devuelve (3 personas)</button>
+            <button type="button" class="boton-secundario" data-preajuste="fila"><svg class="glifo" aria-hidden="true"><use href="#g-candado"/></svg> Fila y turnos con candado (3 personas)</button>
+          </div>
+
+          <div class="acciones">
+            <button type="submit" id="boton-simular" class="boton-principal">Simular</button>
+            <button type="button" id="boton-comparar" class="boton-secundario">Comparar las 4 combinaciones</button>
+          </div>
+          <p id="error" class="error" role="alert" hidden></p>
+        </form>
+
+        <section id="resultado" class="panel resultado" hidden aria-live="polite" data-capitulo="nave"></section>
+        <section id="comparacion" class="panel" hidden data-capitulo="mesa"></section>
+      </main>
+
+      <footer class="contenedor pie">
+        Hecho en Python: hilos con <code>threading.Thread</code>; mutex (<code>threading.Lock</code>) + variable de
+        condición (<code>threading.Condition</code>) + fila FIFO por turnos = un semáforo con turnos; interfaz con Flask.
+        Escena 3D con Three.js r169{% if three_local %} (vendorizado, sin red){% else %} (desde CDN hasta ejecutar <code>scripts/vendorizar.sh</code>){% endif %}.
+      </footer>
     </div>
-  </header>
 
-  <main class="contenedor">
-    <form id="formulario" class="panel" autocomplete="off" novalidate>
-
-      <section class="paso">
-        <h2><span class="numero">1</span> ¿Cómo guarda el programa la información de las impresoras?</h2>
-        <div class="opciones">
-          <label class="opcion">
-            <input type="radio" name="tipo" value="basico" checked>
-            <span class="opcion-cuerpo">
-              <span class="opcion-icono" aria-hidden="true">🔢</span>
-              <strong>Un contador</strong>
-              <span>Solo sabe <em>cuántas</em> impresoras están libres. Ejemplo: <code>libres = 1</code></span>
-              <span class="opcion-tecnico">Recurso de tipo básico (int)</span>
-            </span>
-          </label>
-          <label class="opcion">
-            <input type="radio" name="tipo" value="complejo">
-            <span class="opcion-cuerpo">
-              <span class="opcion-icono" aria-hidden="true">📋</span>
-              <strong>Una lista con nombres</strong>
-              <span>Sabe <em>qué impresora</em> tiene cada persona. Ejemplo: <code>IMP-1: Pedro, IMP-2: libre</code></span>
-              <span class="opcion-tecnico">Recurso de tipo complejo (dict)</span>
-            </span>
-          </label>
-        </div>
-      </section>
-
-      <section class="paso">
-        <h2><span class="numero">2</span> ¿Protegemos el acceso con un candado?</h2>
-        <div class="opciones">
-          <label class="opcion">
-            <input type="radio" name="mutex" value="sin" checked>
-            <span class="opcion-cuerpo">
-              <span class="opcion-icono" aria-hidden="true">🔓</span>
-              <strong>Sin candado</strong>
-              <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo. Quien no encuentra impresora vuelve a preguntar una y otra vez.</span>
-              <span class="opcion-tecnico">Sin sincronización (espera activa)</span>
-            </span>
-          </label>
-          <label class="opcion">
-            <input type="radio" name="mutex" value="mutex">
-            <span class="opcion-cuerpo">
-              <span class="opcion-icono" aria-hidden="true">🔒</span>
-              <strong>Con candado y fila</strong>
-              <span>Solo una persona a la vez puede revisar y cambiar la información. Quien no encuentra impresora se pone en la fila y le avisan cuando se devuelve una.</span>
-              <span class="opcion-tecnico">Mutex + variable de condición (threading.Condition): un semáforo con turnos</span>
-            </span>
-          </label>
-        </div>
-      </section>
-
-      <section class="paso">
-        <h2><span class="numero">3</span> ¿Cuántas personas y cuántas impresoras libres?</h2>
-        <div class="contadores">
-          <div class="contador">
-            <span class="contador-titulo">👤 Personas que mandan a imprimir</span>
-            <div class="contador-control">
-              <button type="button" class="menos" data-campo="usuarios" aria-label="Quitar una persona">−</button>
-              <output id="valor-usuarios">2</output>
-              <button type="button" class="mas" data-campo="usuarios" aria-label="Agregar una persona">+</button>
-            </div>
-            <span class="contador-tecnico">Hilos</span>
-          </div>
-          <div class="contador">
-            <span class="contador-titulo">🖨️ Impresoras libres</span>
-            <div class="contador-control">
-              <button type="button" class="menos" data-campo="impresoras_libres" aria-label="Quitar una impresora">−</button>
-              <output id="valor-impresoras_libres">1</output>
-              <button type="button" class="mas" data-campo="impresoras_libres" aria-label="Agregar una impresora">+</button>
-            </div>
-            <span class="contador-tecnico">Recursos disponibles</span>
-          </div>
-        </div>
-        <p class="consejo">💡 Para ver el error: <strong>2 personas y 1 impresora, sin candado</strong>. Para ver la fila y
-          los turnos: <strong>3 personas y 1 impresora, con candado</strong>. Lo correcto es que impriman una tras otra y
-          que al final todas las impresoras queden libres.</p>
-      </section>
-
-      <details class="avanzado">
-        <summary>Opciones avanzadas</summary>
-        <div class="parametros">
-          <label>
-            <span>Tiempo entre revisar y actualizar (ms)</span>
-            <input type="number" name="pausa_ms" value="10"
-                   min="{{ limites.pausa_ms[0] }}" max="{{ limites.pausa_ms[1] }}">
-            <small>Lo que tarda un hilo dentro de la sección crítica. Con 0 ms el error casi nunca aparece; con 10 ms aparece siempre que no hay candado.</small>
-          </label>
-          <label>
-            <span>Tiempo por página (ms)</span>
-            <input type="number" name="tiempo_pagina_ms" value="20"
-                   min="{{ limites.tiempo_pagina_ms[0] }}" max="{{ limites.tiempo_pagina_ms[1] }}">
-            <small>Cuánto tarda en imprimirse cada página. Cada persona imprime 1, 2 o 3 páginas.</small>
-          </label>
-          <label>
-            <span>Tiempo entre llegadas (ms)</span>
-            <input type="number" name="llegada_ms" value="5"
-                   min="{{ limites.llegada_ms[0] }}" max="{{ limites.llegada_ms[1] }}">
-            <small>0 = todas llegan exactamente a la vez; 5 = llega una cada 5 ms (así el orden de llegada es Ana, Luis, María…). Con 15 ms se ve qué pasa cuando alguien devuelve una impresora y varias esperan.</small>
-          </label>
-          <label>
-            <span>Cada cuánto vuelve a preguntar (ms, sin candado)</span>
-            <input type="number" name="reintento_ms" value="5"
-                   min="{{ limites.reintento_ms[0] }}" max="{{ limites.reintento_ms[1] }}">
-            <small>Sin fila, la persona que no encontró impresora insiste cada tanto hasta que haya una.</small>
-          </label>
-          <label>
-            <span>Repeticiones</span>
-            <input type="number" name="repeticiones" value="10"
-                   min="{{ limites.repeticiones[0] }}" max="{{ limites.repeticiones[1] }}">
-            <small>Cuántas veces se repite la simulación para comprobar que el resultado no es casualidad.</small>
-          </label>
-        </div>
-      </details>
-
-      <div class="preajustes">
-        <span class="preajustes-titulo">Escenarios recomendados (configuran todo y simulan):</span>
-        <button type="button" class="boton-secundario" data-preajuste="choque-tomar">🔓 Dos personas chocan al tomar la impresora</button>
-        <button type="button" class="boton-secundario" data-preajuste="choque-devolver">🔓 Dos esperan y chocan al tomar la impresora que otra devuelve (3 personas)</button>
-        <button type="button" class="boton-secundario" data-preajuste="fila">🔒 Fila y turnos con candado (3 personas)</button>
-      </div>
-
-      <div class="acciones">
-        <button type="submit" id="boton-simular" class="boton-principal">▶ Simular</button>
-        <button type="button" id="boton-comparar" class="boton-secundario">Comparar las 4 combinaciones</button>
-      </div>
-      <p id="error" class="error" role="alert" hidden></p>
-    </form>
-
-    <section id="resultado" class="panel" hidden aria-live="polite"></section>
-    <section id="comparacion" class="panel" hidden></section>
-  </main>
-
-  <footer class="contenedor pie">
-    Hecho en Python: hilos con <code>threading.Thread</code>; mutex (<code>threading.Lock</code>) + variable de
-    condición (<code>threading.Condition</code>) + fila FIFO por turnos = un semáforo con turnos; interfaz con Flask.
-  </footer>
+    <aside id="escena3d-anclaje" class="escena-anclaje" aria-hidden="true"></aside>
+  </div>
 
   <script>
     window.LIMITES = {{ limites | tojson }};
     window.DEFECTOS = {{ defectos | tojson }};
+    window.THREE_LOCAL = {{ three_local | tojson }};
   </script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='escena3d/index.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='impresion.js') }}"></script>
 </body>
 </html>

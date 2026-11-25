@@ -143,9 +143,14 @@ python3 -m unittest discover -s tests -v
 | `src/usuario.py` | Hilo `Usuario` (`threading.Thread`) con el ciclo completo: pedir, esperar, imprimir, devolver. |
 | `src/simulacion.py` | Ejecuta las versiones, recoge la bitácora de cada hilo y valida el ciclo (carreras, solapes, orden, estado final). |
 | `src/app.py` | Servidor Flask: página principal (`/`) y API `POST /api/simular`. |
-| `src/templates/index.html`, `src/static/` | Interfaz web (HTML, CSS y JavaScript). |
+| `src/templates/index.html`, `src/static/app.js`, `src/static/style.css` | Interfaz web (HTML, CSS y JavaScript sin frameworks). `app.js` es la única fuente de verdad: dibuja las tarjetas y la narración y anuncia cada paso con `CustomEvent`. |
+| `src/static/escena3d/` | Escena 3D del taller de prensas (módulos ES sobre Three.js): `index.js` (arranque, cámara, etiquetas, tira de control), `pose.js` (pose = función pura del estado de cada paso), `mundo.js` (geometría e `InstancedMesh`), `disposicion.js`, `animacion.js`, `captura.js`, `tema.js`, `ruido.js`. |
+| `src/static/impresion.js`, `src/static/documento.css` | Paso 4 · Imprimir el pliego: diálogo accesible que ensambla la "Orden de trabajo" y hojas `@media print` en A4. |
+| `src/static/vendor/three/` | Three.js r169 vendorizado por `scripts/vendorizar.sh` (hasta entonces se carga desde el CDN). |
 | `src/main.py` | Versión por consola. |
 | `tests/test_simulacion.py` | Pruebas de la validación con bitácoras sintéticas y prueba de humo de las versiones con candado. |
+| `tests/web/run.mjs` | Pruebas web de la escena y del pliego (T1–T12) con playwright-core y Chrome headless. |
+| `docs/plan-escena-3d.md`, `docs/conceptos-escena-3d.md` | Plan de la escena 3D (dirección estética, arquitectura de estados, Paso 4) y los tres conceptos evaluados. |
 
 ### Cómo se usa
 
@@ -223,6 +228,43 @@ Con candado y fila, las dos versiones sincronizadas (contador y lista con nombre
 ![Comparación de las 4 combinaciones](evidencias/interfaz_web_comparacion.png)
 
 Una matriz de 2 × 2 (contador / lista con nombres × sin candado / con candado y fila) muestra si cada versión funciona, en cuántas repeticiones hubo condición de carrera, documentos mezclados, orden roto o estado final incorrecto, y un botón **Ver paso a paso** por celda.
+
+### Escena 3D: el taller de prensas
+
+Junto a la página corre una **escena 3D en Three.js** (biblioteca vendorizada, no un framework) que muestra **exactamente el mismo estado** que las tarjetas y la narración en cada paso: la escena no tiene verdad propia, es una segunda vista de `estadoEnPaso`. Cada concepto del enunciado tiene un objeto en la nave:
+
+| Concepto | Objeto en la nave | Cómo se ve el error |
+|---|---|---|
+| Persona / hilo | **Carro de pliegos** con lata de tinta de su color, sus 1–3 hojas y una lamparita (encendida = despierto) | — |
+| Impresora | **Prensa** con tres rodillos que se tiñen con la tinta de quien imprime; con `dict` lleva placa `IMP-n` | Dos personas en el mismo muelle, hojas de dos tintas en la bandeja |
+| Recurso `int` | **Odómetro** del pupitre con las impresoras libres | Gira una sola vez aunque dos "tiren"; al final puede creer que hay más prensas de las reales (**prensa fantasma** punteada) |
+| Recurso `dict` | **Tablero de ganchos**: una ficha de color por persona anotada; la de Pedro ya cuelga en `IMP-1` | Dos fichas en un gancho o un gancho incoherente → banderilla roja |
+| Sección crítica | **Rectángulo pintado** delante del pupitre (continuo con candado, discontinuo sin él) | Dos carros dentro a la vez: se raya en rojo |
+| Mutex / semáforo | **Barrera** a franjas y **baliza** (verde libre, ámbar ocupado con el nombre) | Sin candado no existen |
+| Fila FIFO (variable de condición) | **Carril** con puestos numerados: el número de turno es el puesto; dormir = lamparita apagada | — |
+| `notify_all` | **Campana** del pupitre: parpadean las lamparitas de la fila | — |
+| Espera activa | El carro espera en la línea *ESPERE AQUÍ · VUELVA A PREGUNTAR* | — |
+| Veredicto | **Mesa de luz**: las pilas de hojas se tienden por prensa sobre una regla en ms (`x` = instante en que obtuvo la impresora) con su número de llegada | Dos pilas solapadas en la misma fila = dos personas en la misma impresora; banderilla en lo mezclado o fuera de orden |
+
+Con el **contador** el programa no sabe qué impresora usa cada quien; la escena declara esa convención en pantalla y en el impreso: cada persona ocupa la primera prensa libre solo para dibujar y, si la carrera dio una impresora de más, comparte la de su pareja de choque.
+
+La cámara sigue el capítulo de la página (pupitre, barrera, planta, nave, mesa de luz) sin secuestrar el scroll; bajo el canvas, la **tira de control** marca el tiempo real de la bitácora (1 ms = una distancia fija). Pasar el ratón por un carro resalta su tarjeta y viceversa. Con `prefers-reduced-motion` las transiciones son fundidos cortos; con `?3d=0` se desactiva la escena (la página funciona igual que sin ella); `?tirada=K7` fija la semilla de la textura y `?depurar=1` muestra fps y llamadas de dibujo. Sin WebGL la escena no arranca y nada más cambia.
+
+### Paso 4 · Imprimir el pliego
+
+Al final del reproductor, **Imprimir el pliego** ensambla en pantalla la *Orden de trabajo* (captura de la mesa de luz a 2×, fichas de los tres pasos, tira de tiempos y veredicto), y abre el diálogo de impresión. El documento se construye con las mismas funciones que dibujan la página, así que lo que se ve ensamblarse es lo que sale del PDF: página 1 (orden de trabajo y veredicto), página 2 (narración completa y línea de tiempo de los hilos), páginas 3+ (tabla c–h, estado final, matriz si se comparó y configuración reproducible). `Cmd/Ctrl+P` también funciona: el pliego se construye al vuelo e indica en qué paso iba la reproducción. `Esc` salta la coreografía o cierra el diálogo.
+
+Para la demo **sin internet** hay que vendorizar Three.js y las fuentes una vez (con red):
+
+```bash
+scripts/vendorizar.sh
+```
+
+Pruebas web (requieren el servidor corriendo, playwright-core y Chrome headless; rutas configurables con `PLAYWRIGHT_CORE` y `CHROME_SHELL`):
+
+```bash
+node tests/web/run.mjs
+```
 
 ### Identificación de la condición de carrera
 

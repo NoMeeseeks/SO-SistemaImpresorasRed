@@ -67,6 +67,35 @@ function mayuscula(texto) {
 // Con "prefers-reduced-motion" el desplazamiento de la página no se anima.
 const DESPLAZAMIENTO = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
+// ------------------------------------------------------------
+//  Enganches para la escena 3D y la impresión (módulos aparte).
+//  app.js sigue siendo la única fuente de verdad: solo anuncia lo que pasa
+//  con CustomEvent en document. Si nadie escucha, no cambia nada.
+// ------------------------------------------------------------
+
+function emitir(nombre, detalle, cancelable) {
+  return document.dispatchEvent(new CustomEvent(nombre, { detail: detalle || {}, cancelable: Boolean(cancelable) }));
+}
+
+// La configuración tal como está en el formulario (sin pedir nada al servidor).
+function configuracionActual(origen) {
+  const fd = new FormData(formulario);
+  const avanzados = {};
+  for (const campo of AVANZADOS) {
+    const valor = Number(fd.get(campo));
+    avanzados[campo] = fd.get(campo) !== "" && Number.isFinite(valor) ? valor : DEFECTOS[campo];
+  }
+  return {
+    tipo: fd.get("tipo"), mutex: fd.get("mutex") === "mutex",
+    usuarios: valores.usuarios, impresoras_libres: valores.impresoras_libres,
+    avanzados, origen: origen || "formulario",
+  };
+}
+
+function emitirConfiguracion(origen) {
+  emitir("escena:configurar", configuracionActual(origen));
+}
+
 function hayLibres(tipo, estado) {
   if (estado === null || estado === undefined) return false;
   if (tipo === "basico") return estado > 0;
@@ -133,8 +162,12 @@ formulario.querySelectorAll(".contador-control button").forEach((boton) => {
     const delta = boton.classList.contains("mas") ? 1 : -1;
     valores[campo] = Math.min(maximo, Math.max(minimo, valores[campo] + delta));
     actualizarContadores();
+    emitirConfiguracion(campo);
   });
 });
+
+// Los radios y las opciones avanzadas: cualquier cambio reconfigura la escena.
+formulario.addEventListener("change", (evento) => emitirConfiguracion(evento.target.name || "formulario"));
 
 // Escenarios recomendados: configuran el formulario completo y simulan.
 const PREAJUSTES = {
@@ -156,6 +189,7 @@ function aplicarPreajuste(p) {
   for (const campo of ["pausa_ms", "llegada_ms", "reintento_ms", "tiempo_pagina_ms", "repeticiones"]) {
     formulario.elements[campo].value = p[campo];
   }
+  emitirConfiguracion("preajuste");   // Los `checked = true` por código no disparan `change`.
 }
 
 formulario.querySelectorAll("[data-preajuste]").forEach((boton) => {
@@ -210,6 +244,7 @@ async function pedirSimulacion(versiones, boton, textoCargando) {
   if (!boton.dataset.textoOriginal) boton.dataset.textoOriginal = boton.textContent;
   bloquearAcciones(true);
   boton.textContent = textoCargando;
+  emitir("escena:cargando", { versiones });
   try {
     const respuesta = await fetch("/api/simular", {
       method: "POST",
@@ -223,6 +258,7 @@ async function pedirSimulacion(versiones, boton, textoCargando) {
   } catch (error) {
     cajaError.textContent = error.message;
     cajaError.hidden = false;
+    emitir("escena:error", { mensaje: error.message });
     return null;
   } finally {
     boton.textContent = boton.dataset.textoOriginal;
@@ -491,8 +527,26 @@ function cargarEnReproductor(r, cfg) {
   seccionResultado.hidden = false;
   seccionResultado.innerHTML = htmlReproductorBase(r);
   conectarControles();
+  emitirCarga();
   dibujar();
   reproducir();
+}
+
+// Lo que la escena necesita para precalcular una simulación cargada.
+function emitirCarga() {
+  const { r, cfg, pasos } = reproductor;
+  if (!r) return;
+  emitir("escena:cargar", {
+    r, cfg, pasos,
+    estadoEn: (i) => estadoEnPaso(r, pasos, i),
+    hueco: seccionResultado.querySelector(".escena3d-hueco"),
+  });
+}
+
+// Estado del reproductor para quien lo necesite (impresión, escena).
+function estadoReproductor() {
+  const { r, cfg, pasos, i } = reproductor;
+  return { r, cfg, pasos, i, reproduciendo: Boolean(reproductor.temporizador), factorVelocidad: reproductor.factorVelocidad };
 }
 
 function htmlReproductorBase(r) {
@@ -545,6 +599,19 @@ function htmlReproductorBase(r) {
     <ol class="narracion"></ol>
     <div class="veredicto-contenedor"></div>
 
+    <section class="paso paso-cuatro" data-capitulo="mesa">
+      <h2><span class="numero">4</span> <span class="pregunta">Imprimir el pliego</span></h2>
+      <ol class="etapas" aria-label="Etapas que recoge el pliego">
+        <li class="hecha">Recurso</li><li class="hecha">Candado</li><li class="hecha">Personas</li>
+        <li class="etapa-reproduccion">Reproducción</li><li class="etapa-veredicto">Veredicto</li><li class="pliego">Pliego</li>
+      </ol>
+      <div class="acciones">
+        <button type="button" class="boton-principal" data-imprimir>Imprimir el pliego</button>
+        <p class="nota">Ensambla en pantalla el resumen de cada etapa, captura la escena y abre el diálogo de impresión (orden de trabajo en A4).</p>
+      </div>
+    </section>
+
+    <div class="escena3d-hueco" aria-hidden="true"></div>
     <details class="tecnico">
       <summary>Ver detalle técnico de los hilos</summary>
       ${htmlDetalleTecnico(r)}
@@ -599,6 +666,17 @@ function dibujar() {
   $('[data-accion="anterior"]').disabled = i === 0;
   $('[data-accion="siguiente"]').disabled = i === pasos.length - 1;
   $('[data-accion="final"]').disabled = i === pasos.length - 1;
+
+  // Paso 4: qué etapas ya se pueden recoger en el pliego.
+  $(".etapa-reproduccion").classList.toggle("hecha", i > 0);
+  $(".etapa-veredicto").classList.toggle("hecha", paso.tipo === "final");
+
+  // La escena 3D recibe exactamente el mismo estado que acaba de dibujarse.
+  emitir("escena:paso", {
+    i, total: pasos.length, paso, est, r, cfg, pasos,
+    duracionPasoMs: velocidadPaso(), reproduciendo: Boolean(reproductor.temporizador),
+    factorVelocidad: reproductor.factorVelocidad,
+  });
 }
 
 function htmlRecurso(r, est, paso) {
@@ -653,23 +731,34 @@ const ESTADOS_PERSONA = {
   rindio: ["😞", "Se rindió sin imprimir"],
 };
 
-function htmlPersona(nombre, p, enConflicto, esActual) {
-  const [icono, base] = ESTADOS_PERSONA[p.estado];
+// Página que se está imprimiendo (misma fórmula en la tarjeta, la escena y el impreso).
+function paginaActual(p) {
+  return Math.min(p.datos.paginas, Math.floor(p.progreso * p.datos.paginas) + 1);
+}
+
+// Estado de una persona en palabras (tarjeta, etiqueta 3D e impreso).
+function textoEstadoPersona(p) {
+  const [, base] = ESTADOS_PERSONA[p.estado];
   let texto = base;
   if (p.estado === "fila") texto += ` (puesto ${p.posicion})`;
   if (p.estado === "mira") texto += ` (${plural(p.intentos, "vez", "veces")})`;
   if (p.estado === "tiene") texto = `Tiene ${p.impresora}`;
   if (p.estado === "imprime") {
-    const pagina = Math.min(p.datos.paginas, Math.floor(p.progreso * p.datos.paginas) + 1);
-    texto = `Imprimiendo página ${pagina} de ${p.datos.paginas}` +
+    texto = `Imprimiendo página ${paginaActual(p)} de ${p.datos.paginas}` +
       (p.impresora && p.impresora !== "una impresora" ? ` en ${p.impresora}` : "");
   }
+  return texto;
+}
+
+function htmlPersona(nombre, p, enConflicto, esActual) {
+  const [icono] = ESTADOS_PERSONA[p.estado];
+  const texto = textoEstadoPersona(p);
   const barra = p.estado === "imprime"
     ? `<span class="barra" aria-hidden="true"><span style="width:${Math.round(p.progreso * 100)}%"></span></span>` : "";
   const extra = p.datos.previo
     ? `ya imprimía · ${plural(p.datos.paginas, "página", "páginas")}`
     : plural(p.datos.paginas, "página", "páginas");
-  return `<div class="persona estado-${p.estado}${enConflicto ? " conflicto" : ""}${esActual ? " activa" : ""}">
+  return `<div class="persona estado-${p.estado}${enConflicto ? " conflicto" : ""}${esActual ? " activa" : ""}" data-persona="${escapar(nombre)}">
     <span class="avatar ${claseColor(p.hilo)}">${escapar(nombre.charAt(0))}</span>
     <span class="persona-datos">
       <strong>${escapar(nombre)}</strong>
@@ -753,7 +842,8 @@ function explicacion(r, cfg) {
   return frases.join(" ") || "La información compartida quedó inconsistente: revisa la lista de problemas.";
 }
 
-function htmlVeredicto(r, cfg) {
+function htmlVeredicto(r, cfg, opciones) {
+  const sinAcciones = Boolean(opciones && opciones.sinAcciones);
   const est = r.estadistica;
   const res = r.resumen;
   const orden = r.personas.filter((p) => p.t_obtiene !== null && !p.previo)
@@ -796,9 +886,9 @@ function htmlVeredicto(r, cfg) {
       <ul class="resumen">${items.map(([ok, texto]) => `<li class="${ok ? "ok" : "mal"}">${escapar(texto)}</li>`).join("")}</ul>
       ${problemas}
       ${repeticion}
-      <div class="acciones">${sugerencia}
+      ${sinAcciones ? "" : `<div class="acciones">${sugerencia}
         <button type="button" class="boton-secundario" data-probar="comparar">Comparar las 4 combinaciones</button>
-      </div>
+      </div>`}
     </div>`;
 }
 
@@ -808,12 +898,24 @@ function conectarVeredicto() {
       const destino = boton.dataset.probar;
       if (destino === "comparar") { comparar(); return; }
       formulario.querySelector(`input[name="mutex"][value="${destino}"]`).checked = true;
+      emitirConfiguracion("mutex");
       simular();
     });
   });
 }
 
 function conectarControles() {
+  // Paso 4: la impresión coreografiada puede tomar el control (cancela el evento);
+  // si nadie lo hace, se imprime la página con las reglas mínimas de @media print.
+  seccionResultado.querySelector("[data-imprimir]").addEventListener("click", () => {
+    detener();
+    const seguir = emitir("app:imprimir", Object.assign(estadoReproductor(), { datosComparacion: datosComparacion() }), true);
+    if (seguir) window.print();
+  });
+  // El capítulo técnico pide todo el ancho: la escena suelta su columna.
+  seccionResultado.querySelector("details.tecnico").addEventListener("toggle", (evento) => {
+    emitir("escena:tecnico", { abierto: evento.target.open, hueco: seccionResultado.querySelector(".escena3d-hueco") });
+  });
   seccionResultado.querySelectorAll("[data-accion]").forEach((boton) => {
     boton.addEventListener("click", () => {
       const accion = boton.dataset.accion;
@@ -994,10 +1096,18 @@ async function simular() {
   seccionResultado.scrollIntoView({ behavior: DESPLAZAMIENTO, block: "start" });
 }
 
+let ultimaComparacion = null;
+
+// La comparación visible, si la hay (para el pliego impreso).
+function datosComparacion() {
+  return seccionComparacion.hidden ? null : ultimaComparacion;
+}
+
 async function comparar() {
   const datos = await pedirSimulacion(Object.keys(TITULOS), botonComparar, "Comparando…");
   if (!datos) return;
   detener();
+  ultimaComparacion = datos;
   seccionResultado.hidden = true;
   seccionComparacion.hidden = false;
   seccionComparacion.innerHTML = htmlComparacion(datos);
@@ -1007,10 +1117,12 @@ async function comparar() {
       const [tipo, mutex] = r.clave.split("_");
       formulario.querySelector(`input[name="tipo"][value="${tipo}"]`).checked = true;
       formulario.querySelector(`input[name="mutex"][value="${mutex}"]`).checked = true;
+      emitirConfiguracion("ver");
       cargarEnReproductor(r, datos.configuracion);
       seccionResultado.scrollIntoView({ behavior: DESPLAZAMIENTO, block: "start" });
     });
   });
+  emitir("escena:comparar", { datos });
   seccionComparacion.scrollIntoView({ behavior: DESPLAZAMIENTO, block: "start" });
 }
 
@@ -1077,3 +1189,32 @@ formulario.addEventListener("submit", (evento) => {
 botonComparar.addEventListener("click", comparar);
 
 actualizarContadores();
+
+// ============================================================
+//  API para los módulos de la escena 3D y del pliego impreso
+// ============================================================
+
+// Las mismas funciones que dibujan la página construyen el documento impreso:
+// lo que se ve es lo que sale del PDF.
+window.appImpresoras = Object.freeze({
+  TITULOS, ESTADOS_PERSONA, COLORES_HILO,
+  escapar, numeroHilo, claseColor, lista, ms, plural, mayuscula, describir, hayLibres,
+  construirPasos, estadoEnPaso, textoEstadoPersona, paginaActual,
+  htmlRecurso, htmlFila, htmlPersona, htmlVeredicto, htmlDetalleTecnico, htmlEstado,
+  tituloVeredicto, explicacion, operacionYFase, filaEn,
+  configuracionActual, estadoReproductor, datosComparacion,
+  detener, dibujar,
+  irAlPaso(i) {
+    if (!reproductor.r) return;
+    detener();
+    reproductor.i = Math.max(0, Math.min(reproductor.pasos.length - 1, i));
+    dibujar();
+  },
+});
+
+// Apretón de manos: cuando un módulo arranca (después que este script),
+// pide la configuración actual y, si ya hay una simulación cargada, también esa.
+document.addEventListener("escena:lista", () => {
+  emitirConfiguracion("inicio");
+  if (reproductor.r) { emitirCarga(); dibujar(); }
+});
