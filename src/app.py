@@ -23,7 +23,13 @@ def inicio():
 
 @app.post("/api/simular")
 def api_simular():
-    config = request.get_json(silent=True) or {}
+    config = request.get_json(silent=True)
+    if config is None:
+        if request.data:                       # Había cuerpo, pero no es JSON válido.
+            return jsonify({"error": "El cuerpo de la petición no es JSON válido."}), 400
+        config = {}
+    if not isinstance(config, dict):
+        return jsonify({"error": "El cuerpo de la petición debe ser un objeto JSON."}), 400
     try:
         return jsonify(simular(config))
     except ValueError as error:                # Configuración inválida.

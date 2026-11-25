@@ -9,6 +9,7 @@ valida que nadie imprimiera a la vez en la misma impresora, que se
 respetara el orden de llegada y que todas las impresoras quedaran libres.
 """
 
+import math
 import threading
 import time
 
@@ -108,7 +109,7 @@ def _texto_resultado(tipo, e):
         intento = d.get("numero_intento", 1)
         return texto + (" (intento %d)" % intento if intento > 1 else "")
     if op == "reintentar":
-        texto = "No había impresora libre; volvió a preguntar %s" % _plural(d["intentos_fallidos"], "vez", "veces")
+        texto = "Preguntó %s sin encontrar impresora libre" % _plural(d["intentos_fallidos"], "vez", "veces")
         return texto + (" y se rindió" if d.get("rindio") else "")
     if op == "esperar":
         if not r:
@@ -202,11 +203,18 @@ def _choques(tipo, eventos):
     return choques
 
 
-def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eventos):
-    """Devuelve (correcto, problemas, resumen). Cada problema es {"tipo", "texto"}."""
+def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eventos,
+            tiempo_limite_s=None):
+    """Devuelve (correcto, problemas, resumen, choques). Cada problema es {"tipo", "texto"}.
+
+    `total` e `imprimieron` cuentan solo a quienes piden impresora; quien ya
+    imprimía al empezar (Pedro) se reporta aparte en `previos_terminaron`.
+    """
     problemas = []
-    total = len(personas)
+    participantes = [p for p in personas if not p["previo"]]
+    total = len(participantes)
     sin_imprimir = [p["nombre"] for p in personas if not p["imprimio"]]
+    previos_terminaron = all(p["imprimio"] for p in personas if p["previo"])
 
     # Condición de carrera: dos hilos en la sección crítica a la vez.
     choques = _choques(tipo, eventos)
@@ -276,8 +284,8 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
                     % (e["usuario"], imp, "era de %s" % dueno if dueno else "ya estaba libre")})
 
     # Orden de llegada: nadie debe obtener impresora mientras alguien que
-    # llegó antes sigue esperando. "Llegar" es consultar el recurso por
-    # primera vez. Y "seguía esperando" en el instante en que X obtuvo la
+    # pidió antes sigue esperando. "Llegar" es pedir la impresora
+    # (t_solicitud). Y "seguía esperando" en el instante en que X obtuvo la
     # suya si todavía no había empezado su lectura ganadora ni se había
     # rendido (así, dos personas que entran en la misma carrera no cuentan
     # aquí: eso ya es un solape).
@@ -290,10 +298,10 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
         if x["t_obtiene"] is None:
             continue
         for y in candidatos:
-            if y["orden_llegada"] >= x["orden_llegada"] or y["t_consulta"] is None:
+            if y["orden_llegada"] >= x["orden_llegada"] or y["t_solicitud"] is None:
                 continue
             fin = fin_espera(y)
-            if y["t_consulta"] < x["t_obtiene"] and (fin is None or x["t_obtiene"] < fin):
+            if y["t_solicitud"] < x["t_obtiene"] and (fin is None or x["t_obtiene"] < fin):
                 violaciones.append((x, y))
     if violaciones:
         violaciones.sort(key=lambda par: par[0]["t_obtiene"])
@@ -306,14 +314,17 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
 
     # Todas las personas deben haber impreso.
     if sin_imprimir:
+        tope = (" (el tope de espera de la simulación, %.1f s)" % tiempo_limite_s
+                if tiempo_limite_s else "")
         problemas.append({"tipo": "sin_imprimir", "texto":
-            "%s se rindi%s tras esperar sin conseguir impresora."
-            % (_lista(sin_imprimir), "ó" if len(sin_imprimir) == 1 else "eron")})
+            "%s se rindi%s tras agotar el tiempo máximo de espera%s sin conseguir impresora."
+            % (_lista(sin_imprimir), "ó" if len(sin_imprimir) == 1 else "eron", tope)})
 
     motivos = [m for m in ORDEN_MOTIVOS if any(p["tipo"] == m for p in problemas)]
     resumen = {
         "total": total,
-        "imprimieron": total - len(sin_imprimir),
+        "imprimieron": sum(1 for p in participantes if p["imprimio"]),
+        "previos_terminaron": previos_terminaron,
         "personas_sin_imprimir": sin_imprimir,
         "choques": len(choques),
         "max_simultaneos": maximo,
@@ -379,13 +390,14 @@ def ejecutar_una_vez(clave, cfg):
         evento["resultado_texto"] = _texto_resultado(tipo, evento)
         eventos.append(evento)
 
-    # Orden de llegada: instante de la primera consulta al recurso.
+    # Orden de llegada: instante en que cada persona pidió la impresora.
+    # (Con candado, la fila de turnos atiende exactamente en ese orden.)
     primera_consulta = {}
     for e in eventos:
         if e["operacion"] != "imprimir":
             primera_consulta.setdefault(e["hilo"], e["t_inicio"])
     participantes = [h for h in hilos if h.impresora_inicial is None]
-    orden = sorted(participantes, key=lambda h: (primera_consulta.get(h.name, float("inf")), h.name))
+    orden = sorted(participantes, key=lambda h: (ms(h.t_solicitud) if h.t_solicitud else float("inf"), h.name))
     orden_llegada = {h.name: i + 1 for i, h in enumerate(orden)}
 
     personas = []
@@ -420,7 +432,8 @@ def ejecutar_una_vez(clave, cfg):
         })
 
     correcto, problemas, resumen, choques = validar(tipo, estado_inicial, estado_final,
-                                                    personas, libres, eventos)
+                                                    personas, libres, eventos,
+                                                    cfg.get("tiempo_limite_s"))
     return {
         "clave": clave,
         "titulo": version["titulo"],
@@ -440,22 +453,26 @@ def ejecutar_una_vez(clave, cfg):
 
 def _entero(config, campo):
     minimo, maximo = LIMITES[campo]
+    valor = config.get(campo, VALORES_POR_DEFECTO[campo])
+    if isinstance(valor, bool) or (isinstance(valor, float) and not valor.is_integer()):
+        raise ValueError("'%s' debe ser un número entero." % campo)
     try:
-        valor = int(config.get(campo, VALORES_POR_DEFECTO[campo]))
-    except (TypeError, ValueError):
+        valor = int(valor)
+    except (TypeError, ValueError, OverflowError):
         raise ValueError("'%s' debe ser un número entero." % campo)
     if not minimo <= valor <= maximo:
         raise ValueError("'%s' debe estar entre %d y %d." % (campo, minimo, maximo))
     return valor
 
 
-def estimar_repeticion_s(cfg, mutex):
-    """Duración aproximada de una repetición.
+def estimar_repeticion_s(cfg):
+    """Cota de la duración de una repetición: las impresiones por turnos.
 
-    Con mutex las impresiones van por turnos y cada sección crítica retiene el
-    candado durante la pausa; time.sleep suele excederse ~25 %, de ahí el
-    factor. Sin mutex casi todos obtienen impresora enseguida (aunque sea la
-    misma), así que la duración la marcan los documentos más largos.
+    Con candado las impresiones van en serie por impresora y cada sección
+    crítica retiene el candado durante la pausa; time.sleep suele excederse
+    ~25 %, de ahí el factor. Sin candado suele ir más rápido (varias personas
+    toman la misma impresora a la vez), pero con pausa 0 la atención es casi
+    secuencial, así que la misma cota sirve de tope para todas las versiones.
     """
     n, libres = cfg["usuarios"], cfg["impresoras_libres"]
     paginas = [paginas_de(i) for i in range(n)]
@@ -463,15 +480,18 @@ def estimar_repeticion_s(cfg, mutex):
     pausa = cfg["pausa_ms"] / 1000
     llegadas = (n - 1) * cfg["llegada_ms"] / 1000
     sobrecarga = SOBRECARGA_SLEEP_S * (3 * n + 2)
-    if mutex:
-        impresion = max(sum(paginas) * tiempo_pagina / min(n, libres), max(paginas) * tiempo_pagina,
-                        PAGINAS_PREVIO * tiempo_pagina)
-        return 1.3 * (impresion + 2 * (n + 1) * pausa + llegadas) + sobrecarga
-    return llegadas + 2 * pausa + 3 * tiempo_pagina + n * cfg["reintento_ms"] / 1000 + sobrecarga
+    impresion = max(sum(paginas) * tiempo_pagina / min(n, libres), max(paginas) * tiempo_pagina,
+                    PAGINAS_PREVIO * tiempo_pagina)
+    return 1.3 * (impresion + 2 * (n + 1) * pausa + llegadas) + sobrecarga
 
 
 def leer_configuracion(config):
+    if not isinstance(config, dict):
+        raise ValueError("La configuración debe ser un objeto JSON.")
     versiones = config.get("versiones") or list(VERSIONES)
+    if not isinstance(versiones, list) or not all(isinstance(v, str) for v in versiones):
+        raise ValueError("'versiones' debe ser una lista de nombres de versión.")
+    versiones = list(dict.fromkeys(versiones))          # Sin duplicados, en orden.
     desconocidas = [v for v in versiones if v not in VERSIONES]
     if desconocidas:
         raise ValueError("Versiones desconocidas: %s" % ", ".join(desconocidas))
@@ -480,17 +500,20 @@ def leer_configuracion(config):
     for campo in LIMITES:
         cfg[campo] = _entero(config, campo)
 
-    por_repeticion = {v: estimar_repeticion_s(cfg, VERSIONES[v]["mutex"]) for v in versiones}
-    suma_versiones = sum(por_repeticion.values())
-    estimado = cfg["repeticiones"] * suma_versiones
+    por_repeticion = estimar_repeticion_s(cfg)
+    estimado = cfg["repeticiones"] * len(versiones) * por_repeticion
     if estimado > TIEMPO_MAXIMO_S:
-        maximas = int(TIEMPO_MAXIMO_S / suma_versiones)
-        raise ValueError(
-            "La configuración tardaría unos %d s y el máximo es %d s. Con estos valores caben "
-            "%d repeticiones; también puedes reducir personas, tiempo por página o pausa."
-            % (estimado, TIEMPO_MAXIMO_S, max(maximas, 0)))
+        maximas = int(TIEMPO_MAXIMO_S / (len(versiones) * por_repeticion))
+        if maximas <= 0:
+            consejo = "ni siquiera cabe una repetición: reduce personas, tiempo por página o pausa."
+        else:
+            consejo = ("con estos valores %s %s; también puedes reducir personas, tiempo por "
+                       "página o pausa." % ("cabe" if maximas == 1 else "caben",
+                                            _plural(maximas, "repetición", "repeticiones")))
+        raise ValueError("La configuración tardaría unos %d s y el máximo es %d s: %s"
+                         % (math.ceil(estimado), TIEMPO_MAXIMO_S, consejo))
     # Tope para que un hilo se rinda si algo sale muy mal (nunca debería ocurrir).
-    cfg["tiempo_limite_s"] = round(max(2.0, 5 * max(por_repeticion.values())), 3)
+    cfg["tiempo_limite_s"] = round(max(2.0, 5 * por_repeticion), 3)
     cfg["estimado_s"] = round(estimado, 3)
     return cfg
 

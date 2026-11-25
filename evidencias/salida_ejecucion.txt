@@ -1,17 +1,17 @@
-1 impresora(s) libre(s), 3 personas que piden a la vez, 5 repeticiones
+1 impresora libre, 3 personas que piden a la vez, 5 repeticiones
 
 === Tipo básico SIN sincronización ===
   Estado inicial: libres=1
-  t (ms)  hilo   persona operación        antes    resultado                  después
-    0.09  Hilo-1 Ana     asignar("Ana")   libres=1 Obtuvo una impresora       libres=0
-    7.61  Hilo-2 Luis    asignar("Luis")  libres=1 Obtuvo una impresora       libres=0
-   15.10  Hilo-3 María   asignar("María") libres=1 Obtuvo una impresora       libres=0
-   15.13  Hilo-1 Ana     imprimir(1 pág.) —        Imprimió 1 página (30 ms)  —
-   22.64  Hilo-2 Luis    imprimir(2 pág.) —        Imprimió 2 páginas (50 ms) —
-   28.41  Hilo-3 María   imprimir(3 pág.) —        Imprimió 3 páginas (70 ms) —
-   45.16  Hilo-1 Ana     liberar("Ana")   libres=0 Devolvió la impresora      libres=1
-   72.67  Hilo-2 Luis    liberar("Luis")  libres=1 Devolvió la impresora      libres=2
-   98.44  Hilo-3 María   liberar("María") libres=2 Devolvió la impresora      libres=3
+  t (ms)  hilo   persona operación                             antes    resultado                  después
+    0.09  Hilo-1 Ana     asignar("Ana")                        libres=1 Obtuvo una impresora       libres=0
+    7.59  Hilo-2 Luis    asignar("Luis")                       libres=1 Obtuvo una impresora       libres=0
+   13.95  Hilo-3 María   asignar("María")                      libres=1 Obtuvo una impresora       libres=0
+   13.97  Hilo-1 Ana     imprimir(1 pág.) [no toca el recurso] —        Imprimió 1 página (25 ms)  —
+   22.11  Hilo-2 Luis    imprimir(2 pág.) [no toca el recurso] —        Imprimió 2 páginas (50 ms) —
+   28.98  Hilo-3 María   imprimir(3 pág.) [no toca el recurso] —        Imprimió 3 páginas (70 ms) —
+   39.13  Hilo-1 Ana     liberar("Ana")                        libres=0 Devolvió la impresora      libres=1
+   71.65  Hilo-2 Luis    liberar("Luis")                       libres=1 Devolvió la impresora      libres=2
+   99.02  Hilo-3 María   liberar("María")                      libres=2 Devolvió la impresora      libres=3
   Estado final:   libres=3
   Imprimieron 3 de 3; máximo a la vez: 3; orden de llegada respetado; estado final INCORRECTO
   - Hubo 3 momentos en que dos personas revisaron y cambiaron la información a la vez (condición de carrera).
@@ -21,61 +21,62 @@
 
 === Tipo básico CON mutex ===
   Estado inicial: libres=1
-   t (ms)  hilo   persona operación        antes    resultado                                       después
-     0.51  Hilo-1 Ana     asignar("Ana")   libres=1 Obtuvo una impresora                            libres=0
-    15.54  Hilo-1 Ana     imprimir(1 pág.) —        Imprimió 1 página (27 ms)                       —
-    15.56  Hilo-2 Luis    esperar("Luis")  libres=0 Esperó en la fila (puesto 1) y le tocó el turno libres=1
-    15.60  Hilo-3 María   esperar("María") libres=0 Esperó en la fila (puesto 2) y le tocó el turno libres=1
-    42.41  Hilo-1 Ana     liberar("Ana")   libres=0 Devolvió la impresora                           libres=1
-    54.16  Hilo-2 Luis    asignar("Luis")  libres=1 Obtuvo una impresora                            libres=0
-    69.25  Hilo-2 Luis    imprimir(2 pág.) —        Imprimió 2 páginas (41 ms)                      —
-   110.43  Hilo-2 Luis    liberar("Luis")  libres=0 Devolvió la impresora                           libres=1
-   123.85  Hilo-3 María   asignar("María") libres=1 Obtuvo una impresora                            libres=0
-   136.64  Hilo-3 María   imprimir(3 pág.) —        Imprimió 3 páginas (69 ms)                      —
-   205.17  Hilo-3 María   liberar("María") libres=0 Devolvió la impresora                           libres=1
+   t (ms)  hilo   persona operación                               antes    resultado                                       después
+     0.47  Hilo-1 Ana     asignar("Ana")                          libres=1 Obtuvo una impresora                            libres=0
+    15.53  Hilo-1 Ana     imprimir(1 pág.) [no toca el recurso]   —        Imprimió 1 página (30 ms)                       —
+    15.55  Hilo-2 Luis    asignar("Luis") [en la fila, puesto 1]  libres=0 Esperó en la fila (puesto 1) y le tocó el turno libres=1
+    15.59  Hilo-3 María   asignar("María") [en la fila, puesto 2] libres=0 Esperó en la fila (puesto 2) y le tocó el turno libres=1
+    45.60  Hilo-1 Ana     liberar("Ana")                          libres=0 Devolvió la impresora                           libres=1
+    56.93  Hilo-2 Luis    asignar("Luis")                         libres=1 Obtuvo una impresora                            libres=0
+    71.96  Hilo-2 Luis    imprimir(2 pág.) [no toca el recurso]   —        Imprimió 2 páginas (47 ms)                      —
+   119.37  Hilo-2 Luis    liberar("Luis")                         libres=0 Devolvió la impresora                           libres=1
+   134.60  Hilo-3 María   asignar("María")                        libres=1 Obtuvo una impresora                            libres=0
+   145.88  Hilo-3 María   imprimir(3 pág.) [no toca el recurso]   —        Imprimió 3 páginas (67 ms)                      —
+   212.62  Hilo-3 María   liberar("María")                        libres=0 Devolvió la impresora                           libres=1
   Estado final:   libres=1
   Imprimieron 3 de 3; máximo a la vez: 1; orden de llegada respetado; estado final correcto
   Resultado: CORRECTO (0 de 5 repeticiones salieron mal)
 
 === Tipo complejo SIN sincronización ===
   Estado inicial: {IMP-1: Pedro, IMP-2: libre}
-  t (ms)  hilo   persona operación                 antes                        resultado                  después
-    0.55  Hilo-0 Pedro   imprimir(2 pág.)          —                            Imprimió 2 páginas (45 ms) —
-    0.58  Hilo-1 Ana     asignar("Ana")            {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2               {IMP-1: Pedro, IMP-2: Ana}
-    8.05  Hilo-2 Luis    asignar("Luis")           {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2               {IMP-1: Pedro, IMP-2: Luis}
-   15.54  Hilo-3 María   asignar("María")          {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2               {IMP-1: Pedro, IMP-2: María}
-   15.57  Hilo-1 Ana     imprimir(1 pág.)          —                            Imprimió 1 página (30 ms)  —
-   21.05  Hilo-2 Luis    imprimir(2 pág.)          —                            Imprimió 2 páginas (41 ms) —
-   30.63  Hilo-3 María   imprimir(3 pág.)          —                            Imprimió 3 páginas (68 ms) —
-   45.42  Hilo-0 Pedro   liberar("Pedro", "IMP-1") {IMP-1: Pedro, IMP-2: María} Devolvió IMP-1             {IMP-1: libre, IMP-2: María}
-   45.60  Hilo-1 Ana     liberar("Ana", "IMP-2")   {IMP-1: Pedro, IMP-2: María} Devolvió IMP-2             {IMP-1: libre, IMP-2: libre}
-   62.55  Hilo-2 Luis    liberar("Luis", "IMP-2")  {IMP-1: libre, IMP-2: libre} Devolvió IMP-2             {IMP-1: libre, IMP-2: libre}
-   98.73  Hilo-3 María   liberar("María", "IMP-2") {IMP-1: libre, IMP-2: libre} Devolvió IMP-2             {IMP-1: libre, IMP-2: libre}
+   t (ms)  hilo   persona operación                             antes                        resultado                                      después
+     0.52  Hilo-1 Ana     asignar("Ana")                        {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2                                   {IMP-1: Pedro, IMP-2: Ana}
+     0.57  Hilo-0 Pedro   imprimir(2 pág.) [no toca el recurso] —                            Imprimió 2 páginas (50 ms)                     —
+     8.08  Hilo-2 Luis    asignar("Luis")                       {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2                                   {IMP-1: Pedro, IMP-2: Luis}
+    11.81  Hilo-1 Ana     imprimir(1 pág.) [no toca el recurso] —                            Imprimió 1 página (30 ms)                      —
+    15.49  Hilo-3 María   asignar("María") x6 [sin éxito]       {IMP-1: Pedro, IMP-2: Ana}   Preguntó 6 veces sin encontrar impresora libre {IMP-1: Pedro, IMP-2: Luis}
+    23.12  Hilo-2 Luis    imprimir(2 pág.) [no toca el recurso] —                            Imprimió 2 páginas (43 ms)                     —
+    41.84  Hilo-1 Ana     liberar("Ana", "IMP-2")               {IMP-1: Pedro, IMP-2: Luis}  Devolvió IMP-2                                 {IMP-1: Pedro, IMP-2: libre}
+    50.61  Hilo-0 Pedro   liberar("Pedro", "IMP-1")             {IMP-1: Pedro, IMP-2: Luis}  Devolvió IMP-1                                 {IMP-1: libre, IMP-2: libre}
+    60.75  Hilo-3 María   asignar("María")                      {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2 (intento 7)                       {IMP-1: libre, IMP-2: María}
+    65.96  Hilo-2 Luis    liberar("Luis", "IMP-2")              {IMP-1: libre, IMP-2: libre} Devolvió IMP-2                                 {IMP-1: libre, IMP-2: libre}
+    75.83  Hilo-3 María   imprimir(3 pág.) [no toca el recurso] —                            Imprimió 3 páginas (62 ms)                     —
+   137.81  Hilo-3 María   liberar("María", "IMP-2")             {IMP-1: libre, IMP-2: libre} Devolvió IMP-2                                 {IMP-1: libre, IMP-2: libre}
   Estado final:   {IMP-1: libre, IMP-2: libre}
-  Imprimieron 4 de 4; máximo a la vez: 3; orden de llegada respetado; estado final correcto
-  - Hubo 3 momentos en que dos personas revisaron y cambiaron la información a la vez (condición de carrera).
-  - IMP-2 fue usada a la vez por Ana, Luis y María: sus documentos se mezclaron.
-  - Ana devolvió IMP-2, pero el registro decía que era de María.
+  Imprimieron 3 de 3; Pedro ya imprimía y devolvió su impresora; máximo a la vez: 2; orden de llegada respetado; estado final correcto
+  - Hubo 2 momentos en que dos personas revisaron y cambiaron la información a la vez (condición de carrera).
+  - IMP-2 fue usada a la vez por Ana y Luis: sus documentos se mezclaron.
+  - Ana devolvió IMP-2, pero el registro decía que era de Luis.
   - Luis devolvió IMP-2, pero el registro decía que ya estaba libre.
   - María devolvió IMP-2, pero el registro decía que ya estaba libre.
   Resultado: INCONSISTENTE (5 de 5 repeticiones salieron mal)
 
 === Tipo complejo CON mutex ===
   Estado inicial: {IMP-1: Pedro, IMP-2: libre}
-   t (ms)  hilo   persona operación                 antes                        resultado                                       después
-     0.52  Hilo-0 Pedro   imprimir(2 pág.)          —                            Imprimió 2 páginas (48 ms)                      —
-     0.56  Hilo-1 Ana     asignar("Ana")            {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2                                    {IMP-1: Pedro, IMP-2: Ana}
-    15.60  Hilo-1 Ana     imprimir(1 pág.)          —                            Imprimió 1 página (25 ms)                       —
-    15.63  Hilo-2 Luis    esperar("Luis")           {IMP-1: Pedro, IMP-2: Ana}   Esperó en la fila (puesto 1) y le tocó el turno {IMP-1: libre, IMP-2: libre}
-    15.67  Hilo-3 María   esperar("María")          {IMP-1: Pedro, IMP-2: Ana}   Esperó en la fila (puesto 2) y le tocó el turno {IMP-1: Luis, IMP-2: libre}
-    40.72  Hilo-1 Ana     liberar("Ana", "IMP-2")   {IMP-1: Pedro, IMP-2: Ana}   Devolvió IMP-2                                  {IMP-1: Pedro, IMP-2: libre}
-    55.85  Hilo-0 Pedro   liberar("Pedro", "IMP-1") {IMP-1: Pedro, IMP-2: libre} Devolvió IMP-1                                  {IMP-1: libre, IMP-2: libre}
-    71.05  Hilo-2 Luis    asignar("Luis")           {IMP-1: libre, IMP-2: libre} Obtuvo IMP-1                                    {IMP-1: Luis, IMP-2: libre}
-    81.93  Hilo-2 Luis    imprimir(2 pág.)          —                            Imprimió 2 páginas (49 ms)                      —
-    81.96  Hilo-3 María   asignar("María")          {IMP-1: Luis, IMP-2: libre}  Obtuvo IMP-2                                    {IMP-1: Luis, IMP-2: María}
-    97.00  Hilo-3 María   imprimir(3 pág.)          —                            Imprimió 3 páginas (70 ms)                      —
-   130.56  Hilo-2 Luis    liberar("Luis", "IMP-1")  {IMP-1: Luis, IMP-2: María}  Devolvió IMP-1                                  {IMP-1: libre, IMP-2: María}
-   167.06  Hilo-3 María   liberar("María", "IMP-2") {IMP-1: libre, IMP-2: María} Devolvió IMP-2                                  {IMP-1: libre, IMP-2: libre}
+   t (ms)  hilo   persona operación                               antes                        resultado                                       después
+     0.56  Hilo-0 Pedro   imprimir(2 pág.) [no toca el recurso]   —                            Imprimió 2 páginas (46 ms)                      —
+     0.63  Hilo-1 Ana     asignar("Ana")                          {IMP-1: Pedro, IMP-2: libre} Obtuvo IMP-2                                    {IMP-1: Pedro, IMP-2: Ana}
+    13.98  Hilo-1 Ana     imprimir(1 pág.) [no toca el recurso]   —                            Imprimió 1 página (30 ms)                       —
+    14.00  Hilo-2 Luis    asignar("Luis") [en la fila, puesto 1]  {IMP-1: Pedro, IMP-2: Ana}   Esperó en la fila (puesto 1) y le tocó el turno {IMP-1: libre, IMP-2: libre}
+    14.05  Hilo-3 María   asignar("María") [en la fila, puesto 2] {IMP-1: Pedro, IMP-2: Ana}   Esperó en la fila (puesto 2) y le tocó el turno {IMP-1: Luis, IMP-2: libre}
+    44.04  Hilo-1 Ana     liberar("Ana", "IMP-2")                 {IMP-1: Pedro, IMP-2: Ana}   Devolvió IMP-2                                  {IMP-1: Pedro, IMP-2: libre}
+    54.99  Hilo-0 Pedro   liberar("Pedro", "IMP-1")               {IMP-1: Pedro, IMP-2: libre} Devolvió IMP-1                                  {IMP-1: libre, IMP-2: libre}
+    70.13  Hilo-2 Luis    asignar("Luis")                         {IMP-1: libre, IMP-2: libre} Obtuvo IMP-1                                    {IMP-1: Luis, IMP-2: libre}
+    81.41  Hilo-2 Luis    imprimir(2 pág.) [no toca el recurso]   —                            Imprimió 2 páginas (44 ms)                      —
+    81.47  Hilo-3 María   asignar("María")                        {IMP-1: Luis, IMP-2: libre}  Obtuvo IMP-2                                    {IMP-1: Luis, IMP-2: María}
+    92.15  Hilo-3 María   imprimir(3 pág.) [no toca el recurso]   —                            Imprimió 3 páginas (69 ms)                      —
+   125.75  Hilo-2 Luis    liberar("Luis", "IMP-1")                {IMP-1: Luis, IMP-2: María}  Devolvió IMP-1                                  {IMP-1: libre, IMP-2: María}
+   161.11  Hilo-3 María   liberar("María", "IMP-2")               {IMP-1: libre, IMP-2: María} Devolvió IMP-2                                  {IMP-1: libre, IMP-2: libre}
   Estado final:   {IMP-1: libre, IMP-2: libre}
-  Imprimieron 4 de 4; máximo a la vez: 1; orden de llegada respetado; estado final correcto
+  Imprimieron 3 de 3; Pedro ya imprimía y devolvió su impresora; máximo a la vez: 1; orden de llegada respetado; estado final correcto
   Resultado: CORRECTO (0 de 5 repeticiones salieron mal)

@@ -7,7 +7,7 @@ Uso: python src/main.py [personas] [impresoras_libres] [repeticiones]
 
 import sys
 
-from simulacion import simular
+from simulacion import _plural, simular
 
 
 def texto_estado(tipo, estado):
@@ -19,15 +19,16 @@ def texto_estado(tipo, estado):
 
 
 def texto_operacion(tipo, e):
+    """Método real que el hilo pidió al recurso y, entre corchetes, la fase."""
     op, d = e["operacion"], e["detalle"]
     if op == "asignar":
         return 'asignar("%s")' % e["usuario"]
     if op == "reintentar":
-        return 'asignar("%s") x%d' % (e["usuario"], d["intentos"])
+        return 'asignar("%s") x%d [sin éxito]' % (e["usuario"], d["intentos_fallidos"])
     if op == "esperar":
-        return 'esperar("%s")' % e["usuario"]
+        return 'asignar("%s") [en la fila, puesto %d]' % (e["usuario"], d["posicion"])
     if op == "imprimir":
-        return "imprimir(%d pág.)" % e["resultado"]
+        return "imprimir(%d pág.) [no toca el recurso]" % e["resultado"]
     if tipo == "basico":
         return 'liberar("%s")' % e["usuario"]
     return 'liberar("%s", "%s")' % (e["usuario"], d["impresora"])
@@ -47,16 +48,19 @@ def mostrar(r):
         print(formato % (("%.2f" % fila[0],) + fila[1:]))
     print("  Estado final:   %s" % texto_estado(r["tipo"], r["estado_final"]))
     res = r["resumen"]
-    print("  Imprimieron %d de %d; máximo a la vez: %d; orden de llegada %s; estado final %s"
-          % (res["imprimieron"], res["total"], res["max_simultaneos"],
+    previos = [p["nombre"] for p in r["personas"] if p["previo"]]
+    nota_previos = ("; %s ya imprimía y devolvió su impresora" % ", ".join(previos)) if previos else ""
+    print("  Imprimieron %d de %d%s; máximo a la vez: %d; orden de llegada %s; estado final %s"
+          % (res["imprimieron"], res["total"], nota_previos, res["max_simultaneos"],
              "respetado" if res["orden_respetado"] else "NO respetado",
              "correcto" if res["estado_final_correcto"] else "INCORRECTO"))
     for problema in r["problemas"]:
         print("  - " + problema["texto"])
     est = r["estadistica"]
-    print("  Resultado: %s (%d de %d repeticiones salieron mal)"
-          % ("CORRECTO" if r["correcto"] else "INCONSISTENTE",
-             est["inconsistentes"], est["repeticiones"]))
+    print("  Resultado: %s (%d de %s %s mal)"
+          % ("CORRECTO" if r["correcto"] else "INCONSISTENTE", est["inconsistentes"],
+             _plural(est["repeticiones"], "repetición", "repeticiones"),
+             "salió" if est["repeticiones"] == 1 else "salieron"))
 
 
 if __name__ == "__main__":
@@ -66,8 +70,9 @@ if __name__ == "__main__":
         "impresoras_libres": argumentos[1] if len(argumentos) > 1 else 1,
         "repeticiones": argumentos[2] if len(argumentos) > 2 else 5,
     }
-    print("%d impresora(s) libre(s), %d personas que piden a la vez, %d repeticiones"
-          % (config["impresoras_libres"], config["usuarios"], config["repeticiones"]))
+    print("%s, %d personas que piden a la vez, %s"
+          % (_plural(config["impresoras_libres"], "impresora libre", "impresoras libres"),
+             config["usuarios"], _plural(config["repeticiones"], "repetición", "repeticiones")))
     datos = simular(config)
     for resultado in datos["resultados"]:
         mostrar(resultado)

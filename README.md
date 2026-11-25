@@ -69,13 +69,37 @@ Sin un mecanismo de sincronización no existe forma de "dormir hasta que avisen"
 
 ### Con sincronización: candado + fila de turnos (un semáforo con turnos)
 
-Un mutex (`threading.Lock`) solo garantiza que entre un hilo a la vez a la sección crítica; no sirve para esperar a que haya impresora. Por eso las versiones sincronizadas usan una **variable de condición** (`threading.Condition`, que incluye el mutex) y una **fila FIFO explícita** (`collections.deque`), en [src/sincronizacion.py](src/sincronizacion.py):
+Un mutex (`threading.Lock`) solo garantiza que entre un hilo a la vez a la sección crítica; no sirve para esperar a que haya impresora. Por eso las versiones sincronizadas usan el mutex, una **variable de condición** (`threading.Condition(self.mutex)`) y una **fila FIFO explícita por números de turno**, en [src/sincronizacion.py](src/sincronizacion.py):
 
-- `asignar`: toma el candado; si no hay impresora libre **o hay alguien delante en la fila**, se pone al final de la fila y se duerme con `wait()` (suelta el candado mientras duerme). Solo el primero de la fila toma una impresora libre.
-- `liberar`: toma el candado, devuelve la impresora y avisa a la fila con `notify_all()`; el primero de la fila despierta, vuelve a comprobar y toma la impresora que se liberó (en la lista con nombres, la primera que esté libre, sea la de Pedro o la de otra persona).
-- Si un hilo lleva demasiado tiempo esperando (`tiempo_limite`, que en la práctica nunca se alcanza), sale de la fila y se rinde; la validación lo reporta aparte.
+- `asignar`: la persona toma su **número de turno** en el instante en que pide (antes de competir por el candado) y luego toma el candado; si no hay impresora libre **o alguien con un turno anterior todavía no ha obtenido la suya**, se duerme en la fila con `wait()` (suelta el candado mientras duerme). Solo el turno más bajo pendiente toma una impresora libre.
+- `liberar`: toma el candado, devuelve la impresora y avisa a la fila con `notify_all()`; quien tiene el turno despierta, vuelve a comprobar y toma la impresora que se liberó (en la lista con nombres, la primera que esté libre en el registro, sea la de Pedro o la de otra persona).
+- Si un hilo lleva demasiado tiempo esperando (`tiempo_limite`, cinco veces la duración estimada de la repetición), cede su turno y se rinde; la validación lo reporta como «agotó el tiempo máximo de espera», no como fallo de sincronización.
 
-Contador de impresoras libres + candado + fila es exactamente un **semáforo contador con turnos**: *pedir* resta 1 (o espera si está en 0) y *devolver* suma 1 y avisa. Python trae `threading.Semaphore`, pero no garantiza el orden de llegada ni deja ver la fila, y el enunciado exige que el recurso compartido siga siendo el `int` o el `dict`; por eso la fila se lleva de forma explícita. El orden de llegada se define como el instante en que cada persona consulta el recurso por primera vez (cuando toma el candado), y el candado de CPython no reparte en orden estricto: por eso la interfaz muestra también la espera por el candado ("quiere revisar, pero el candado está ocupado").
+#### Por qué no `threading.Semaphore`
+
+Contador de impresoras libres + candado + fila es exactamente un **semáforo contador con turnos**: *pedir* resta 1 (o espera si está en 0) y *devolver* suma 1 y avisa. Python trae `threading.Semaphore`, pero (1) no garantiza el orden de llegada, (2) no deja ver quién espera ni en qué puesto, y (3) escondería el contador dentro del semáforo, cuando el enunciado exige que el recurso compartido siga siendo el `int` o el `dict`. Con `Condition` el mutex, la sala de espera y la fila quedan a la vista y se pueden narrar paso a paso.
+
+#### Orden de llegada
+
+El orden de llegada es el instante en que cada persona **pide** la impresora (`t_solicitud`). Como el candado de CPython no reparte en orden estricto (cuando se suelta puede ganarlo alguien que acaba de llegar), el número de turno se toma *antes* de pedir el candado: quien pidió antes imprime antes aunque otra persona consiga el candado primero. Esa espera por el candado se muestra aparte en la interfaz ("quiere revisar, pero el candado está ocupado") y no es lo mismo que esperar en la fila por una impresora.
+
+#### Qué pasa con Pedro
+
+En la lista con nombres, `IMP-1` arranca a nombre de Pedro: muestra que el recurso complejo empieza con un estado parcial (una impresora ocupada por alguien que no pidió durante la simulación) y que una devolución de quien ya imprimía también hace avanzar la fila. Pedro imprime sus 2 páginas, devuelve `IMP-1` y quien tiene el turno toma la primera impresora libre del registro, que puede ser la de Pedro aunque Ana devolviera la suya después. Pedro no cuenta entre las personas que piden impresora (el veredicto dice "las 3 personas imprimieron; Pedro terminó sus 2 páginas y devolvió IMP-1").
+
+#### Respuesta a la retroalimentación
+
+La retroalimentación de la presentación pedía *"acabar el ciclo: si la primera persona con impresora acaba, el resto debe poder usarlas en orden y completar el ciclo, en el caso simple y el complejo"*. Dónde verlo: el escenario recomendado **Fila y turnos con candado**, la **Fila de turnos** del panel y de la tabla técnica, los pasos "le toca a…", "devuelve… y avisa a la fila" y la lista de verificación del veredicto ("Las 3 personas imprimieron (Ana → Luis → María)", "Se respetó el orden de llegada", "Al final todas las impresoras quedaron libres"). Ejemplo con 3 personas y 1 impresora, con candado (tiempos aproximados):
+
+| t (ms) | Quién tiene el candado | Fila de turnos | Qué pasa |
+|---|---|---|---|
+| 0 | Ana | — | Ana revisa (1 libre), resta 1 y empieza a imprimir 1 página |
+| 12 | Luis | Luis | Luis revisa (0 libres) y se pone en la fila, puesto 1 |
+| 13 | María | Luis, María | María revisa (0 libres) y se pone en la fila, puesto 2 |
+| 35 | Ana | Luis, María | Ana terminó: suma 1 y avisa a la fila |
+| 47 | Luis | María | Le toca a Luis: revisa (1 libre), resta 1 e imprime 2 páginas |
+| 108 | Luis | María | Luis terminó: suma 1 y avisa |
+| 123 | María | — | Le toca a María: imprime 3 páginas y devuelve; el contador vuelve a 1 |
 
 ## Interfaz de la aplicación
 
@@ -115,7 +139,7 @@ python3 -m unittest discover -s tests -v
 | `src/bitacora.py` | Bitácora compartida: cada hilo anota operación, estado antes, resultado y estado después. |
 | `src/recurso_basico.py` | Recurso de tipo básico (`int` con las impresoras libres): `asignar` y `liberar`, sin y con sincronización. |
 | `src/recurso_complejo.py` | Recurso de tipo complejo (`dict` impresora → usuario): `asignar` y `liberar`, sin y con sincronización. |
-| `src/sincronizacion.py` | Fila de turnos sobre `threading.Condition` (mutex + variable de condición + `deque` FIFO). |
+| `src/sincronizacion.py` | Fila de turnos sobre `threading.Condition` (mutex + variable de condición + números de turno FIFO). |
 | `src/usuario.py` | Hilo `Usuario` (`threading.Thread`) con el ciclo completo: pedir, esperar, imprimir, devolver. |
 | `src/simulacion.py` | Ejecuta las versiones, recoge la bitácora de cada hilo y valida el ciclo (carreras, solapes, orden, estado final). |
 | `src/app.py` | Servidor Flask: página principal (`/`) y API `POST /api/simular`. |
@@ -150,7 +174,7 @@ Si la combinación de parámetros tardaría más de 30 segundos, la página mues
 
 La simulación se **reproduce paso a paso**, de forma automática (con velocidad ajustable) o con los botones *Inicio*, *Anterior*, *Reproducir/Pausar*, *Siguiente* y *Final*. En cada paso se actualizan:
 
-- **Información compartida:** el estado actual del recurso (el contador o la lista de impresoras). Con candado también se ve quién tiene el candado y la **fila de turnos** (la lista de espera del candado, como los números de una ventanilla; no es parte de la información de las impresoras). Sin candado se ve quién está preguntando una y otra vez.
+- **Información compartida:** el estado actual del recurso (el contador o la lista de impresoras). Con candado también se ve quién tiene el candado y la **fila de turnos** (la lista de quienes esperan una impresora libre, en orden de llegada: la variable de condición; no es parte de la información de las impresoras, y esperar el candado es otra cosa que se muestra aparte). Sin candado se ve quién está preguntando una y otra vez.
 - **Personas:** una tarjeta por hilo con su estado: quiere imprimir, esperando el candado, en la fila (puesto n), vuelve a preguntar (k veces), revisando, imprimiendo página k de n (con barra de avance), devolviendo la impresora, listo o se rindió.
 - **¿Qué está pasando?:** la narración de cada operación, en el orden real en que ocurrió dentro de los hilos: revisa, se queda con la impresora, empieza a imprimir, termina y la devuelve, se pone en la fila, le toca el turno…
 
@@ -171,7 +195,7 @@ En **Ver detalle técnico de los hilos** se muestran los datos que pide el enunc
 | Dónde se ve | Requisito |
 |---|---|
 | Columna *Hilo* (nombre del hilo, persona e `ident`), chips *Hilo-N* de la narración y tarjetas de personas | c. Identificación de cada hilo |
-| Columna *Operación solicitada*: el método real que el hilo pidió al recurso (`asignar("Ana")`, `liberar("Ana", "IMP-2")`) y la fase que representa la fila (consulta y actualización, espera en la fila, consultas sin éxito, imprime sin tocar el recurso) | d. Operación solicitada |
+| Columna *Operación solicitada*: el método real que el hilo pidió al recurso (`asignar("Ana")`, `liberar("Ana", "IMP-2")`) y la fase que representa cada renglón (consulta y actualización, espera en la fila con sus dos instantes —entra y sale—, consultas sin éxito, `imprimir(2 páginas)` sin tocar el recurso) | d. Operación solicitada |
 | Columna *Estado antes* y los pasos "revisa: …" | e. Estado del recurso antes de la operación |
 | Columna *Resultado* ("Obtuvo IMP-2", "Esperó en la fila (puesto 2) y le tocó el turno", "Imprimió 2 páginas", "Devolvió IMP-2") y el estado de cada persona | f. Resultado de la operación |
 | Columna *Estado después* (lo que cambió aparece resaltado) y los pasos "se queda con…" y "devuelve…" | g. Estado del recurso después de la operación |
@@ -192,7 +216,7 @@ Para cada repetición, [src/simulacion.py](src/simulacion.py) comprueba, a parti
 5. **Orden de llegada:** nadie obtiene impresora mientras alguien que llegó antes sigue esperando (dos personas que entran en la misma carrera no cuentan aquí; eso ya es un solape).
 6. **Todas imprimieron:** nadie se rindió por tiempo.
 
-Con candado y fila las cuatro versiones sincronizadas pasan siempre las seis comprobaciones (`tests/test_simulacion.py` lo verifica con hilos reales); sin candado, con la pausa de 10 ms, fallan en prácticamente todas las repeticiones.
+Con candado y fila, las dos versiones sincronizadas (contador y lista con nombres) pasan siempre las seis comprobaciones (`tests/test_simulacion.py` lo verifica con hilos reales, incluido el orden de atención por instante de solicitud); sin candado, con la pausa de 10 ms, fallan en prácticamente todas las repeticiones.
 
 ### Comparación de las cuatro versiones
 

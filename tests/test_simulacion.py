@@ -13,14 +13,17 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from simulacion import VERSIONES, _choques, _maximo_simultaneo, simular, validar  # noqa: E402
+import main  # noqa: E402
+from simulacion import (VERSIONES, _choques, _maximo_simultaneo, leer_configuracion,  # noqa: E402
+                        simular, validar)
 
 
 def persona(nombre, orden, t_consulta, t_revisa, t_obtiene, t_libera,
-            impresora=None, t_rendicion=None):
+            impresora=None, t_rendicion=None, t_solicitud=None):
     return {
         "nombre": nombre, "hilo": "Hilo-%d" % (orden or 0), "orden_llegada": orden,
         "previo": orden is None, "impresora": impresora, "imprimio": t_libera is not None,
+        "t_solicitud": t_consulta if t_solicitud is None else t_solicitud,
         "t_consulta": t_consulta, "t_revisa": t_revisa, "t_obtiene": t_obtiene,
         "t_libera": t_libera, "t_rendicion": t_rendicion,
     }
@@ -242,6 +245,60 @@ class VersionesSincronizadas(unittest.TestCase):
             self.assertIn("asignar", operaciones)
             self.assertIn("liberar", operaciones)
             self.assertIn("imprimir", operaciones)
+
+    def test_con_mutex_atiende_en_orden_de_solicitud(self):
+        # Con llegadas escalonadas, la fila de turnos atiende exactamente en
+        # el orden en que cada persona pidió, aunque el mutex no sea FIFO.
+        for clave in ("basico_mutex", "complejo_mutex"):
+            for _ in range(3):
+                r = simular({"versiones": [clave], "usuarios": 8, "impresoras_libres": 1,
+                             "repeticiones": 1, "llegada_ms": 3, "tiempo_pagina_ms": 5})["resultados"][0]
+                personas = sorted((p for p in r["personas"] if not p["previo"]),
+                                  key=lambda p: p["t_solicitud"])
+                obtienen = [p["t_obtiene"] for p in personas]
+                self.assertEqual(obtienen, sorted(obtienen), (clave, [p["nombre"] for p in personas]))
+                self.assertEqual([p["orden_llegada"] for p in personas], list(range(1, 9)))
+
+    def test_pedro_no_cuenta_entre_quienes_piden(self):
+        r = simular({"versiones": ["complejo_mutex"], "usuarios": 2, "impresoras_libres": 1,
+                     "repeticiones": 1})["resultados"][0]
+        self.assertEqual(r["resumen"]["total"], 2)
+        self.assertEqual(r["resumen"]["imprimieron"], 2)
+        self.assertTrue(r["resumen"]["previos_terminaron"])
+
+    def test_consola_muestra_reintentos_y_filas(self):
+        import io
+        from contextlib import redirect_stdout
+        r = simular({"versiones": ["basico_sin", "basico_mutex"], "usuarios": 3,
+                     "impresoras_libres": 1, "repeticiones": 1, "llegada_ms": 15})["resultados"]
+        salida = io.StringIO()
+        with redirect_stdout(salida):
+            for resultado in r:
+                main.mostrar(resultado)
+        texto = salida.getvalue()
+        self.assertIn("[sin éxito]", texto)
+        self.assertIn("[en la fila, puesto 1]", texto)
+        self.assertIn("1 repetición", texto)
+
+
+class Configuracion(unittest.TestCase):
+
+    def test_rechaza_valores_malformados(self):
+        for config in ({"versiones": 5}, {"versiones": [1]}, {"versiones": "basico_sin"},
+                       {"usuarios": True}, {"usuarios": 2.5}, {"usuarios": float("inf")},
+                       {"usuarios": "dos"}, {"impresoras_libres": 0}, [1], "hola"):
+            with self.assertRaises(ValueError, msg=repr(config)):
+                leer_configuracion(config)
+
+    def test_acepta_decimales_enteros_y_quita_duplicados(self):
+        cfg = leer_configuracion({"usuarios": 3.0, "versiones": ["basico_sin", "basico_sin"]})
+        self.assertEqual(cfg["usuarios"], 3)
+        self.assertEqual(cfg["versiones"], ["basico_sin"])
+
+    def test_mensaje_de_tope_con_plural(self):
+        with self.assertRaises(ValueError) as ctx:
+            leer_configuracion({"usuarios": 20, "impresoras_libres": 1, "repeticiones": 200})
+        self.assertRegex(str(ctx.exception), r"cabe 1 repetición|caben \d+ repeticiones|ni siquiera cabe")
 
 
 if __name__ == "__main__":

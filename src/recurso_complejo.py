@@ -2,7 +2,7 @@ import threading
 import time
 
 from bitacora import PAUSA_ASIGNACION, registrar
-from sincronizacion import FilaDeEspera
+from sincronizacion import RENDIDO, FilaDeEspera
 
 
 class RegistroImpresoras:
@@ -34,7 +34,8 @@ class RegistroImpresoras:
             time.sleep(self.pausa)
             self.impresoras[impresora] = usuario # actualización
         # --- FIN SECCIÓN CRÍTICA ---
-        registrar(bitacora, "asignar", antes, impresora, self.estado(), t_inicio)
+        despues = self.estado() if impresora is not None else antes   # Sin cambios: no se copia otra vez.
+        registrar(bitacora, "asignar", antes, impresora, despues, t_inicio)
         return impresora
 
     def liberar(self, usuario, impresora, bitacora=None):
@@ -60,10 +61,13 @@ class RegistroImpresorasSincronizado(RegistroImpresoras):
 
     def asignar(self, usuario, bitacora=None, limite=None):
         """Bloquea hasta obtener una impresora (o hasta vencer `limite`)."""
+        turno = self.fila.tomar_turno(usuario)              # El orden de llegada es el de pedir.
         with self.mutex:                                    # Adquiere el mutex.
-            if not self.fila.esperar_turno(self, usuario, bitacora, limite):
-                return None                                 # Se rindió.
-            return super().asignar(usuario, bitacora)       # Sección crítica protegida.
+            if not self.fila.esperar_turno(self, usuario, turno, bitacora, limite):
+                return RENDIDO                              # Se rindió.
+            impresora = super().asignar(usuario, bitacora)  # Sección crítica protegida.
+            self.fila.avanzar(turno)                        # Le toca al siguiente turno.
+            return impresora
 
     def liberar(self, usuario, impresora, bitacora=None):
         with self.mutex:

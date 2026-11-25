@@ -15,8 +15,9 @@
   --aviso: #8a5a00;
   --aviso-fondo: #fff4d6;
   --cambio: #f3d36b;
-  --c0: #2f6fdf; --c1: #e0702a; --c2: #2a9d6a; --c3: #a64fd1;
-  --c4: #d1406e; --c5: #1f9bb0; --c6: #8a7a1c; --c7: #6b6f80;
+  /* Colores de hilo: todos con texto blanco a 4.5:1 o más. */
+  --c0: #2f6fdf; --c1: #b8551a; --c2: #1f7a52; --c3: #a64fd1;
+  --c4: #c2375f; --c5: #15788a; --c6: #6f6213; --c7: #6b6f80;
   --radio: 12px;
   --sombra: 0 1px 2px rgba(20, 30, 50, .06), 0 2px 8px rgba(20, 30, 50, .04);
   color-scheme: light dark;

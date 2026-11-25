@@ -2,6 +2,7 @@ import threading
 import time
 
 from bitacora import registrar
+from sincronizacion import RENDIDO
 
 
 class Usuario(threading.Thread):
@@ -66,7 +67,7 @@ class Usuario(threading.Thread):
                 self.resultado = resultado
                 self.t_obtiene = time.perf_counter()
                 return True
-            if time.perf_counter() >= limite:
+            if resultado is RENDIDO or time.perf_counter() >= limite:
                 self.se_rindio = True       # Nunca consiguió impresora.
                 return False
             time.sleep(self.reintento)

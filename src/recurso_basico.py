@@ -2,7 +2,7 @@ import threading
 import time
 
 from bitacora import PAUSA_ASIGNACION, registrar
-from sincronizacion import FilaDeEspera
+from sincronizacion import RENDIDO, FilaDeEspera
 
 
 class ContadorImpresoras:
@@ -58,10 +58,13 @@ class ContadorImpresorasSincronizado(ContadorImpresoras):
 
     def asignar(self, usuario, bitacora=None, limite=None):
         """Bloquea hasta obtener una impresora (o hasta vencer `limite`)."""
+        turno = self.fila.tomar_turno(usuario)              # El orden de llegada es el de pedir.
         with self.mutex:                                    # Adquiere el mutex.
-            if not self.fila.esperar_turno(self, usuario, bitacora, limite):
-                return False                                # Se rindió.
-            return super().asignar(usuario, bitacora)       # Sección crítica protegida.
+            if not self.fila.esperar_turno(self, usuario, turno, bitacora, limite):
+                return RENDIDO                              # Se rindió.
+            exito = super().asignar(usuario, bitacora)      # Sección crítica protegida.
+            self.fila.avanzar(turno)                        # Le toca al siguiente turno.
+            return exito
         # El mutex se libera automáticamente al salir del `with`.
 
     def liberar(self, usuario, impresora, bitacora=None):

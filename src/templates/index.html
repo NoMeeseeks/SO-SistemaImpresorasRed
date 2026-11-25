@@ -33,9 +33,9 @@
           <dt>Condición de carrera</dt>
           <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, dos personas con la misma impresora.</dd>
           <dt>Mutex (candado)</dt>
-          <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan a que lo suelten. En Python es <code>threading.Lock</code>; aquí es el candado que viene dentro de <code>threading.Condition</code>.</dd>
+          <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan a que lo suelten. En Python es <code>threading.Lock</code>; aquí se crea explícitamente (<code>self.mutex</code>) y se le pasa a <code>threading.Condition(self.mutex)</code>, que lo usa como su candado.</dd>
           <dt>Fila de turnos (variable de condición)</dt>
-          <dd>Lista de quienes esperan impresora, en orden de llegada. Quien no encuentra impresora se pone en la fila y se duerme; quien devuelve una impresora avisa a la fila y pasa el primero. En Python: <code>collections.deque</code> + <code>threading.Condition</code> (<code>wait()</code> / <code>notify_all()</code>).</dd>
+          <dd>Lista de quienes esperan impresora, en orden de llegada: cada persona toma un número de turno al pedir y solo el turno más bajo puede tomar una impresora libre. Quien no encuentra impresora se duerme en la fila; quien devuelve una impresora avisa a la fila. En Python: números de turno + <code>threading.Condition</code> (<code>wait()</code> / <code>notify_all()</code>).</dd>
           <dt>Semáforo</dt>
           <dd>Contador de impresoras libres con dos operaciones: pedir (resta 1, o espera si está en 0) y devolver (suma 1 y avisa). El candado + la fila + el contador forman un semáforo con turnos (FIFO). Python trae <code>threading.Semaphore</code>, pero no garantiza el orden de llegada ni deja ver la fila; por eso aquí la fila es explícita.</dd>
           <dt>Espera activa</dt>
@@ -46,7 +46,7 @@
   </header>
 
   <main class="contenedor">
-    <form id="formulario" class="panel" autocomplete="off">
+    <form id="formulario" class="panel" autocomplete="off" novalidate>
 
       <section class="paso">
         <h2><span class="numero">1</span> ¿Cómo guarda el programa la información de las impresoras?</h2>
@@ -162,7 +162,7 @@
       <div class="preajustes">
         <span class="preajustes-titulo">Escenarios recomendados (configuran todo y simulan):</span>
         <button type="button" class="boton-secundario" data-preajuste="choque-tomar">🔓 Dos personas chocan al tomar la impresora</button>
-        <button type="button" class="boton-secundario" data-preajuste="choque-devolver">🔓 Chocan al devolverla (3 personas que llegan cada 15 ms)</button>
+        <button type="button" class="boton-secundario" data-preajuste="choque-devolver">🔓 Dos esperan y chocan al tomar la impresora que otra devuelve (3 personas)</button>
         <button type="button" class="boton-secundario" data-preajuste="fila">🔒 Fila y turnos con candado (3 personas)</button>
       </div>
 
@@ -178,8 +178,8 @@
   </main>
 
   <footer class="contenedor pie">
-    Hecho en Python: hilos con <code>threading.Thread</code>, candado y fila de turnos con
-    <code>threading.Condition</code> y <code>collections.deque</code>, interfaz con Flask.
+    Hecho en Python: hilos con <code>threading.Thread</code>; mutex (<code>threading.Lock</code>) + variable de
+    condición (<code>threading.Condition</code>) + fila FIFO por turnos = un semáforo con turnos; interfaz con Flask.
   </footer>
 
   <script>

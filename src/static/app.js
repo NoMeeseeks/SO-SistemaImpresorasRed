@@ -60,6 +60,13 @@ function plural(n, singular, plurales) {
   return `${n} ${n === 1 ? singular : plurales}`;
 }
 
+function mayuscula(texto) {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+// Con "prefers-reduced-motion" el desplazamiento de la página no se anima.
+const DESPLAZAMIENTO = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+
 function hayLibres(tipo, estado) {
   if (estado === null || estado === undefined) return false;
   if (tipo === "basico") return estado > 0;
@@ -132,11 +139,12 @@ formulario.querySelectorAll(".contador-control button").forEach((boton) => {
 // Escenarios recomendados: configuran el formulario completo y simulan.
 const PREAJUSTES = {
   "choque-tomar": { tipo: "basico", mutex: "sin", usuarios: 2, impresoras_libres: 1,
-    pausa_ms: 10, llegada_ms: 5, reintento_ms: 5, tiempo_pagina_ms: 20 },
+    pausa_ms: 10, llegada_ms: 5, reintento_ms: 5, tiempo_pagina_ms: 20, repeticiones: 10 },
+  // Dos esperan preguntando; cuando la primera devuelve la impresora, las dos la ven libre a la vez.
   "choque-devolver": { tipo: "basico", mutex: "sin", usuarios: 3, impresoras_libres: 1,
-    pausa_ms: 10, llegada_ms: 15, reintento_ms: 5, tiempo_pagina_ms: 20 },
+    pausa_ms: 10, llegada_ms: 15, reintento_ms: 5, tiempo_pagina_ms: 20, repeticiones: 10 },
   "fila": { tipo: "complejo", mutex: "mutex", usuarios: 3, impresoras_libres: 1,
-    pausa_ms: 10, llegada_ms: 5, reintento_ms: 5, tiempo_pagina_ms: 20 },
+    pausa_ms: 10, llegada_ms: 5, reintento_ms: 5, tiempo_pagina_ms: 20, repeticiones: 10 },
 };
 
 function aplicarPreajuste(p) {
@@ -145,7 +153,7 @@ function aplicarPreajuste(p) {
   valores.usuarios = p.usuarios;
   valores.impresoras_libres = p.impresoras_libres;
   actualizarContadores();
-  for (const campo of ["pausa_ms", "llegada_ms", "reintento_ms", "tiempo_pagina_ms"]) {
+  for (const campo of ["pausa_ms", "llegada_ms", "reintento_ms", "tiempo_pagina_ms", "repeticiones"]) {
     formulario.elements[campo].value = p[campo];
   }
 }
@@ -171,16 +179,36 @@ function configuracion(versiones) {
   const cfg = { versiones, usuarios: valores.usuarios, impresoras_libres: valores.impresoras_libres };
   for (const campo of AVANZADOS) {
     const valor = Number(fd.get(campo));
-    cfg[campo] = fd.get(campo) !== "" && Number.isFinite(valor) ? valor : DEFECTOS[campo];
+    if (fd.get(campo) !== "" && Number.isFinite(valor)) {
+      cfg[campo] = valor;
+    } else {
+      cfg[campo] = DEFECTOS[campo];
+      formulario.elements[campo].value = DEFECTOS[campo];   // Se ve con qué valor corrió.
+    }
   }
   return cfg;
 }
 
+// Solo una simulación a la vez: mientras el servidor trabaja se bloquean todos
+// los botones que lanzan otra, y la etiqueta del botón vuelve siempre a la original.
+let simulacionEnCurso = false;
+const BOTONES_DE_ACCION = "#boton-simular, #boton-comparar, [data-preajuste], [data-probar], [data-ver]";
+
+function bloquearAcciones(bloquear) {
+  document.querySelectorAll(BOTONES_DE_ACCION).forEach((b) => { b.disabled = bloquear; });
+}
+
 async function pedirSimulacion(versiones, boton, textoCargando) {
   cajaError.hidden = true;
-  if (!formulario.reportValidity()) return null;
-  const textoOriginal = boton.textContent;
-  boton.disabled = true;
+  if (simulacionEnCurso) return null;
+  if (!formulario.checkValidity()) {
+    formulario.querySelector("details.avanzado").open = true;   // El campo inválido puede estar plegado.
+    formulario.reportValidity();
+    return null;
+  }
+  simulacionEnCurso = true;
+  if (!boton.dataset.textoOriginal) boton.dataset.textoOriginal = boton.textContent;
+  bloquearAcciones(true);
   boton.textContent = textoCargando;
   try {
     const respuesta = await fetch("/api/simular", {
@@ -197,8 +225,9 @@ async function pedirSimulacion(versiones, boton, textoCargando) {
     cajaError.hidden = false;
     return null;
   } finally {
-    boton.disabled = false;
-    boton.textContent = textoOriginal;
+    boton.textContent = boton.dataset.textoOriginal;
+    bloquearAcciones(false);
+    simulacionEnCurso = false;
   }
 }
 
@@ -213,8 +242,11 @@ function textoChoque(r, choque, a, b) {
   const fin = " ¡Aquí ocurre la condición de carrera!";
   if (choque.tipo === "asignar/asignar") {
     if (r.tipo === "basico") {
-      return `${B} revisó cuando ${A} todavía no había restado: los dos vieron ${plural(b.antes, "impresora libre", "impresoras libres")} ` +
-        `y los dos restaron 1, así que el contador baja solo 1 en vez de 2.${fin}`;
+      const vieron = a.antes === b.antes
+        ? `los dos vieron ${plural(b.antes, "impresora libre", "impresoras libres")}`
+        : `${A} vio ${plural(a.antes, "impresora libre", "impresoras libres")} y ${B} vio ${b.antes}`;
+      return `${B} revisó cuando ${A} todavía no había restado: ${vieron} y los dos restaron 1, ` +
+        `así que el contador baja solo 1 en vez de 2.${fin}`;
     }
     return `${B} revisó cuando ${A} todavía no había anotado su nombre: los dos vieron ${imp} libre y ` +
       `los dos anotaron su nombre, así que en la lista solo queda el último.${fin}`;
@@ -224,7 +256,7 @@ function textoChoque(r, choque, a, b) {
       return `${A} y ${B} devuelven a la vez: los dos leyeron ${b.antes} y los dos escribieron ${b.antes + 1}, ` +
         `así que se perdió una suma.${fin}`;
     }
-    return `${A} y ${B} devuelven ${imp} a la vez, aunque solo una debería tenerla.${fin}`;
+    return `${A} y ${B} devuelven ${imp} a la vez, aunque solo una de las dos personas debería tenerla.${fin}`;
   }
   const accionB = b.operacion === "asignar" ? "toma una impresora" : "devuelve su impresora";
   const accionA = a.operacion === "asignar" ? "tomando" : "devolviendo";
@@ -257,10 +289,10 @@ function construirPasos(r, cfg) {
     switch (e.operacion) {
       case "esperar": {
         yaEsperaron.add(quien);
-        const delante = d.fila_antes || [];
+        const delante = d.delante || [];
         let vio;
         if (hayLibres(r.tipo, e.antes) && delante.length) {
-          vio = `${describir(r.tipo, e.antes)}, pero ${lista(delante)} ${delante.length > 1 ? "están" : "está"} antes en la fila → respeta el turno`;
+          vio = `${describir(r.tipo, e.antes)}, pero ${lista(delante)} ${delante.length > 1 ? "pidieron" : "pidió"} antes → respeta el turno`;
         } else {
           vio = describir(r.tipo, e.antes);
         }
@@ -275,12 +307,10 @@ function construirPasos(r, cfg) {
       }
       case "reintentar": {
         const veces = d.intentos_fallidos;
-        const durante = veces > 1 ? ` durante ${ms(e.t_fin - e.t_inicio)}` : "";
-        let texto = `${quien} revisa: ${describir(r.tipo, e.antes)}. Sin candado no hay fila: vuelve a preguntar ` +
-          `una y otra vez (lo hizo ${plural(veces, "vez", "veces")}${durante}).`;
-        if ((d.estados_vistos || []).some((s) => hayLibres(r.tipo, s))) {
-          texto += " En alguna de esas veces vio una impresora libre, pero otra persona se la llevó antes de que volviera a preguntar.";
-        }
+        const texto = veces > 1
+          ? `${quien} revisa: ${describir(r.tipo, e.antes)}. Sin candado no hay fila ni aviso: vuelve a preguntar ` +
+            `una y otra vez (preguntó ${veces} veces sin éxito durante ${ms(e.t_fin - e.t_inicio)}).`
+          : `${quien} revisa: ${describir(r.tipo, e.antes)}. Sin candado no hay fila ni aviso: tendrá que volver a preguntar.`;
         pasos.push({ tipo: "mira", t: e.t_inicio, e, idx, texto });
         if (d.rindio) {
           pasos.push({ tipo: "rindio", t: e.t_fin, e, idx,
@@ -291,7 +321,7 @@ function construirPasos(r, cfg) {
       case "asignar": {
         // Solo llegan los intentos exitosos; los fallidos van agrupados en "reintentar".
         let prefijo;
-        if (yaEsperaron.has(quien)) prefijo = `Le toca a ${quien}: toma el candado 🔒 y revisa`;
+        if (yaEsperaron.has(quien)) prefijo = `Le toca a ${quien}. Toma el candado 🔒 y revisa`;
         else if (d.numero_intento > 1) prefijo = `${quien} vuelve a revisar (intento ${d.numero_intento})`;
         else prefijo = `${quien}${tomaCandado} revisa la información`;
         pasos.push({ tipo: "revisa", t: e.t_inicio, e, idx, texto: `${prefijo}: ${describir(r.tipo, e.antes)}.` });
@@ -319,11 +349,15 @@ function construirPasos(r, cfg) {
           cambio = `devuelve la impresora: suma 1 al contador, que queda en ${e.despues}`;
         } else {
           const imp = d.impresora;
-          cambio = `devuelve ${imp}: borra su nombre y la impresora queda libre`;
           const dueno = e.antes[imp];
-          if (dueno !== quien) {
-            alerta = `${imp} ${dueno ? "estaba a nombre de " + dueno : "ya figuraba libre"}, no de ${quien}: ` +
-              `${quien} está liberando una impresora que el registro ya no le atribuye.`;
+          if (dueno === quien) {
+            cambio = `devuelve ${imp}: borra su nombre y la impresora queda libre`;
+          } else if (dueno) {
+            cambio = `devuelve ${imp}: borra el nombre anotado (el de ${dueno}) y la impresora queda libre`;
+            alerta = `${imp} estaba a nombre de ${dueno} y no de ${quien}: ${quien} está liberando una impresora que el registro ya no le atribuye.`;
+          } else {
+            cambio = `devuelve ${imp}: escribe "libre" donde ya decía libre`;
+            alerta = `${imp} ya figuraba libre (nadie la tenía anotada): ${quien} está liberando una impresora que el registro ya no le atribuye.`;
           }
         }
         pasos.push({ tipo: "devuelve", t: e.t_fin, e, idx, alerta,
@@ -361,10 +395,12 @@ function construirPasos(r, cfg) {
   }
 
   const res = r.resumen;
-  let fin = `Fin de la simulación: ${res.imprimieron} de ${res.total} personas imprimieron. `;
+  const pedro = previos.find((p) => p.imprimio);
+  let fin = `Fin de la simulación: ${res.imprimieron} de ${res.total} personas imprimieron` +
+    `${pedro ? ` y ${pedro.nombre} devolvió ${pedro.impresora}` : ""}. `;
   fin += r.tipo === "basico"
     ? `El contador marca ${r.estado_final} (empezó en ${r.estado_inicial}).`
-    : `Al final, ${describir(r.tipo, r.estado_final)}.`;
+    : `Al final, ${describir(r.tipo, r.estado_final)} (al empezar, ${describir(r.tipo, r.estado_inicial)}).`;
   pasos.push({ tipo: "final", t: Infinity, texto: fin });
   return pasos;
 }
@@ -384,6 +420,7 @@ function estadoEnPaso(r, pasos, i) {
     };
   }
 
+  const turnos = {};
   for (let k = 0; k <= i; k++) {
     const p = pasos[k];
     if (!p.e) continue;
@@ -391,7 +428,7 @@ function estadoEnPaso(r, pasos, i) {
     const quitarDeFila = () => { const j = fila.indexOf(p.e.usuario); if (j >= 0) fila.splice(j, 1); };
     switch (p.tipo) {
       case "candado": persona.estado = "candado"; break;
-      case "fila": persona.estado = "fila"; fila.push(p.e.usuario); break;
+      case "fila": persona.estado = "fila"; fila.push(p.e.usuario); turnos[p.e.usuario] = p.e.detalle.turno || 0; break;
       case "rindio": persona.estado = "rindio"; quitarDeFila(); break;
       case "mira": persona.estado = "mira"; persona.intentos = p.e.detalle.intentos_fallidos; break;
       case "revisa": persona.estado = "revisa"; quitarDeFila(); if (r.mutex) candado = p.e.usuario; break;
@@ -409,7 +446,13 @@ function estadoEnPaso(r, pasos, i) {
     if (p.carrera) p.carrera.forEach((nombre) => enCarrera.add(nombre));
   }
 
+  // La fila se atiende por número de turno (el orden en que pidieron), no por quién entró antes.
+  fila.sort((a, b) => turnos[a] - turnos[b]);
   fila.forEach((nombre, k) => { personas[nombre].posicion = k + 1; });
+  // Quien esperaba el candado y ve que ya está libre va a revisar enseguida.
+  if (candado === null) {
+    for (const persona of Object.values(personas)) if (persona.estado === "candado") persona.estado = "porRevisar";
+  }
 
   // Avance de la impresión según el instante del paso actual.
   const tiempo = pasos[i].t;
@@ -454,6 +497,10 @@ function cargarEnReproductor(r, cfg) {
 
 function htmlReproductorBase(r) {
   const est = r.estadistica;
+  const participantes = r.personas.filter((p) => !p.previo).length;
+  const previos = r.personas.filter((p) => p.previo).map((p) => p.nombre);
+  const quienes = `${plural(participantes, "persona", "personas")}` +
+    `${previos.length ? ` + ${lista(previos)} (ya imprimía)` : ""} · ${plural(r.personas.length, "hilo", "hilos")}`;
   const nota = est.repeticiones > 1
     ? ` · se muestra la repetición ${r.repeticion_mostrada} de ${est.repeticiones}${r.correcto ? "" : " (una de las que salió mal)"}`
     : "";
@@ -462,7 +509,7 @@ function htmlReproductorBase(r) {
       <div>
         <p class="sobretitulo">Simulación</p>
         <h2>${escapar(TITULOS[r.clave])}</h2>
-        <p class="tenue pequeno">${escapar(r.titulo)} · ${r.personas.length} hilos${escapar(nota)}</p>
+        <p class="tenue pequeno">${escapar(r.titulo)} · ${escapar(quienes)}${escapar(nota)}</p>
       </div>
       <div class="controles" role="group" aria-label="Controles de la reproducción">
         <button type="button" data-accion="inicio">⏮ Inicio</button>
@@ -585,7 +632,7 @@ function htmlFila(r, cfg, est) {
     const contenido = est.fila.length
       ? est.fila.map((nombre, k) => `<span class="ficha-fila">${k + 1}. ${escapar(nombre)}</span>`).join("")
       : '<em class="tenue">nadie espera</em>';
-    return `<span class="fila-titulo" title="La fila no es parte de la información de las impresoras: es la lista de espera del candado, como los turnos de una ventanilla">🧍 Fila de turnos</span> ${contenido}`;
+    return `<span class="fila-titulo" title="La fila no es parte de la información de las impresoras: es la lista de quienes esperan una impresora libre, en orden de llegada (la variable de condición). Esperar el candado es otra cosa y se muestra aparte">🧍 Fila de turnos</span> ${contenido}`;
   }
   if (!est.mirando.length) return "";
   return `<span class="fila-titulo">🔁 Sin fila</span> <span>${escapar(lista(est.mirando))} ` +
@@ -595,6 +642,7 @@ function htmlFila(r, cfg, est) {
 const ESTADOS_PERSONA = {
   pide: ["🙋", "Quiere imprimir"],
   candado: ["⏳", "Esperando el candado"],
+  porRevisar: ["🙋", "Va a revisar la información"],
   fila: ["🧍", "En la fila"],
   mira: ["🔁", "Vuelve a preguntar"],
   revisa: ["👀", "Revisando la información"],
@@ -618,7 +666,9 @@ function htmlPersona(nombre, p, enConflicto, esActual) {
   }
   const barra = p.estado === "imprime"
     ? `<span class="barra" aria-hidden="true"><span style="width:${Math.round(p.progreso * 100)}%"></span></span>` : "";
-  const extra = p.datos.previo ? "desde antes" : plural(p.datos.paginas, "página", "páginas");
+  const extra = p.datos.previo
+    ? `ya imprimía · ${plural(p.datos.paginas, "página", "páginas")}`
+    : plural(p.datos.paginas, "página", "páginas");
   return `<div class="persona estado-${p.estado}${enConflicto ? " conflicto" : ""}${esActual ? " activa" : ""}">
     <span class="avatar ${claseColor(p.hilo)}">${escapar(nombre.charAt(0))}</span>
     <span class="persona-datos">
@@ -640,7 +690,7 @@ const TITULOS_FALLO = {
 };
 
 function tituloVeredicto(r) {
-  if (r.correcto) return "✅ Todas imprimieron, por turnos y en orden";
+  if (r.correcto) return r.mutex ? "✅ Todas imprimieron, por turnos y en orden" : "✅ Esta vez salió bien, pero fue casualidad";
   const motivos = r.resumen.motivos || [];
   if (motivos[0] === "carrera" && motivos.includes("mezclados")) {
     return "⚠️ Condición de carrera: dos personas usaron la misma impresora a la vez";
@@ -648,48 +698,75 @@ function tituloVeredicto(r) {
   return TITULOS_FALLO[motivos[0]] || "⚠️ Algo salió mal";
 }
 
-function explicacion(r) {
+// Explicación del veredicto, compuesta a partir de lo que realmente pasó (resumen y choques).
+function explicacion(r, cfg) {
   const res = r.resumen;
   const motivos = res.motivos || [];
+  const pedro = r.personas.find((p) => p.previo);
+  const notaPedro = pedro && pedro.imprimio
+    ? ` ${pedro.nombre}, que ya imprimía en ${pedro.impresora}, terminó sus páginas y también la devolvió.` : "";
   if (r.correcto && r.mutex) {
-    return `Las ${res.total} personas imprimieron. El candado hizo que revisaran y actualizaran la información por turnos, ` +
-      "y quien no encontró impresora se puso en la fila y fue avisado cuando alguien devolvió la suya. " +
-      "Nunca hubo dos personas en la misma impresora, se respetó el orden de llegada y al final todas las impresoras quedaron libres.";
+    return `Las ${res.total} personas imprimieron.${notaPedro} El candado hizo que revisaran y actualizaran la información por turnos, ` +
+      "y quien no encontró impresora se puso en la fila y fue avisada cuando alguien devolvió la suya. " +
+      "Nunca hubo dos personas en la misma impresora, se respetó el orden de llegada y al final todas las impresoras quedaron libres. " +
+      "Esto es el mutex + la variable de condición (threading.Condition) + la fila FIFO: un semáforo con turnos.";
   }
   if (r.correcto) {
-    return "Esta vez no hubo error por casualidad: las personas no revisaron exactamente al mismo tiempo. " +
-      "Sin candado el error puede aparecer en cualquier momento: fíjate en cuántas repeticiones falló.";
+    const consejo = r.estadistica.repeticiones > 1
+      ? " Fíjate en cuántas repeticiones salió mal."
+      : " Repite la simulación varias veces o sube el tiempo entre revisar y actualizar a 10 ms en Opciones avanzadas.";
+    return "Esta vez no hubo error, pero fue casualidad: las personas no revisaron exactamente al mismo tiempo. " +
+      "Sin candado nada lo garantiza." + consejo;
   }
-  if (motivos[0] === "carrera" && r.tipo === "basico") {
-    return "Varias personas revisaron el contador antes de que alguien lo actualizara: todas vieron impresoras libres y " +
-      "todas se quedaron con una. Imprimieron a la vez en la misma impresora (documentos mezclados) y, como cada una " +
-      "escribió encima de la otra, el contador quedó con un valor incorrecto.";
+  const frases = [];
+  const tipos = (r.choques || []).map((c) => c.tipo);
+  if (motivos.includes("carrera")) {
+    const partes = [];
+    if (tipos.includes("asignar/asignar")) {
+      partes.push(r.tipo === "basico"
+        ? "varias personas revisaron el contador antes de que otra lo actualizara y todas se quedaron con una impresora"
+        : "varias personas vieron la misma impresora libre y cada una anotó su nombre encima del de la otra");
+    }
+    if (tipos.includes("liberar/liberar")) partes.push("dos personas devolvieron su impresora a la vez y solo contó una de las dos devoluciones");
+    if (tipos.includes("asignar/liberar") || tipos.includes("liberar/asignar")) {
+      partes.push("alguien tomó una impresora mientras otra persona la estaba devolviendo y uno de los dos cambios se perdió");
+    }
+    frases.push(mayuscula(partes.join("; ")) + ".");
   }
-  if (motivos[0] === "carrera") {
-    return "Varias personas revisaron la lista a la vez y vieron la misma impresora libre: cada una escribió su nombre " +
-      "encima del de la otra e imprimieron a la vez en la misma impresora (documentos mezclados). Al devolverla, " +
-      "borraron un nombre que ya no era el suyo.";
+  if (res.documentos_mezclados) frases.push("Imprimieron a la vez en la misma impresora: sus documentos se mezclaron.");
+  if (!res.estado_final_correcto) {
+    frases.push(r.tipo === "basico"
+      ? `El contador quedó en ${r.estado_final} en vez de ${r.estado_inicial}.`
+      : "Alguna impresora quedó a nombre de alguien que ya terminó.");
   }
-  if (motivos[0] === "orden") {
-    return "Sin candado no hay fila: cuando alguien devuelve una impresora se la queda quien pregunta en el momento justo, " +
-      "no quien lleva más tiempo esperando.";
+  if (motivos.includes("liberacion")) frases.push("Al devolver, alguien borró un nombre que ya no era el suyo.");
+  if (motivos.includes("orden")) {
+    frases.push("Sin candado no hay fila: cuando alguien devuelve una impresora se la queda quien pregunta en el momento justo, " +
+      "no quien lleva más tiempo esperando.");
   }
-  if (motivos[0] === "sin_imprimir") {
-    return "Algunas personas se cansaron de esperar y nunca imprimieron.";
+  if (motivos.includes("sin_imprimir")) {
+    frases.push(`Alguien agotó el tiempo máximo de espera de la simulación (${cfg.tiempo_limite_s} s) y se fue sin imprimir.`);
   }
-  return "La información compartida quedó inconsistente: revisa la lista de problemas.";
+  if (motivos.includes("carrera") && !res.documentos_mezclados && res.estado_final_correcto && !motivos.includes("liberacion")) {
+    frases.push("Esta vez los cambios perdidos se compensaron por casualidad, pero el resultado dependió del orden en que corrieron los hilos.");
+  }
+  return frases.join(" ") || "La información compartida quedó inconsistente: revisa la lista de problemas.";
 }
 
 function htmlVeredicto(r, cfg) {
   const est = r.estadistica;
   const res = r.resumen;
-  const orden = r.personas.filter((p) => p.t_obtiene !== null)
+  const orden = r.personas.filter((p) => p.t_obtiene !== null && !p.previo)
     .sort((a, b) => a.t_obtiene - b.t_obtiene).map((p) => p.nombre);
+  const pedro = r.personas.find((p) => p.previo);
+  const notaPedro = pedro && pedro.imprimio
+    ? `; ${pedro.nombre} terminó sus ${plural(pedro.paginas, "página", "páginas")} y devolvió ${pedro.impresora}` : "";
   const todas = res.imprimieron === res.total;
   const secuencia = orden.length ? ` (${orden.join(" → ")})` : "";
   // Lista de verificación: [cumplido, texto si se cumple, texto si no]
   const criterios = [
-    [todas, `Las ${res.total} personas imprimieron${secuencia}`, `Solo imprimieron ${res.imprimieron} de ${res.total}${secuencia}`],
+    [todas, `Las ${res.total} personas imprimieron${secuencia}${notaPedro}`,
+      `Solo imprimieron ${res.imprimieron} de ${res.total}${secuencia}${notaPedro}`],
     [!res.documentos_mezclados,
       r.tipo === "basico" ? "Nunca hubo más personas imprimiendo que impresoras" : "Nunca hubo más de 1 persona en la misma impresora",
       r.tipo === "basico"
@@ -715,7 +792,7 @@ function htmlVeredicto(r, cfg) {
     : `<button type="button" class="boton-principal" data-probar="mutex">🔒 Probar lo mismo con candado y fila</button>`;
   return `<div class="veredicto ${r.correcto ? "ok" : "mal"}">
       <h3>${escapar(tituloVeredicto(r))}</h3>
-      <p>${escapar(explicacion(r))}</p>
+      <p>${escapar(explicacion(r, cfg))}</p>
       <ul class="resumen">${items.map(([ok, texto]) => `<li class="${ok ? "ok" : "mal"}">${escapar(texto)}</li>`).join("")}</ul>
       ${problemas}
       ${repeticion}
@@ -796,7 +873,7 @@ function operacionYFase(r, e) {
     case "esperar":
       return [`asignar("${e.usuario}")`, `espera en la fila (puesto ${d.posicion})${d.rindio ? ", se rindió" : ""}`];
     case "imprimir":
-      return ["—", `imprime ${plural(e.resultado, "página", "páginas")} (no toca el recurso)`];
+      return [`imprimir(${plural(e.resultado, "página", "páginas")})`, "no toca el recurso compartido"];
     case "liberar":
       return [r.tipo === "basico" ? `liberar("${e.usuario}")` : `liberar("${e.usuario}", "${d.impresora}")`, "consulta y actualización"];
     default:
@@ -825,7 +902,7 @@ function htmlDetalleTecnico(r) {
       const hastaRevisa = p.t_revisa !== null ? p.t_revisa : (propios.length ? Math.max(...propios.map((e) => e.t_fin)) : fin);
       if (hastaRevisa - p.t_solicitud > 0.3) {
         bloques.push(`<div class="lt-espera" style="left:${pos(p.t_solicitud)};width:${ancho(p.t_solicitud, hastaRevisa)}"
-             title="Esperando impresora: ${ms(hastaRevisa - p.t_solicitud)}"></div>`);
+             title="Esperando (candado o fila): ${ms(hastaRevisa - p.t_solicitud)}"></div>`);
       }
     }
     const impresion = propios.find((e) => e.operacion === "imprimir");
@@ -861,9 +938,9 @@ function htmlDetalleTecnico(r) {
       <td><span class="punto ${claseColor(e.hilo)}"></span><strong>${escapar(e.hilo)}</strong>
           <div class="tenue pequeno">${escapar(e.usuario)} · id ${e.id_hilo}</div></td>
       <td><code>${escapar(operacion)}</code><div class="tenue pequeno">${escapar(fase)}</div></td>
-      <td>${htmlEstado(r.tipo, e.antes)}</td>
+      <td>${e.operacion === "imprimir" ? '<span class="tenue">sin cambios</span>' : htmlEstado(r.tipo, e.antes)}</td>
       <td class="${e.exito ? "res-ok" : "res-no"}">${escapar(e.resultado_texto)}</td>
-      <td>${htmlEstado(r.tipo, e.despues, modifica ? e.antes : undefined)}</td>
+      <td>${e.operacion === "imprimir" ? '<span class="tenue">sin cambios</span>' : htmlEstado(r.tipo, e.despues, modifica ? e.antes : undefined)}${e.operacion === "esperar" ? `<div class="tenue pequeno">al salir de la fila (t = ${ms(e.t_fin)})</div>` : ""}</td>
       ${celdaFila}
       <td class="tenue pequeno tiempo">${ms(e.t_inicio)} → ${ms(e.t_fin)}</td>
     </tr>`;
@@ -900,7 +977,7 @@ function htmlDetalleTecnico(r) {
     <div class="transicion">
       <div><span class="tenue pequeno">Inicial</span>${htmlEstado(r.tipo, r.estado_inicial)}</div>
       <span class="flecha" aria-hidden="true">→</span>
-      <div><span class="tenue pequeno">Final</span>${htmlEstado(r.tipo, r.estado_final, r.estado_inicial)}</div>
+      <div><span class="tenue pequeno">Final</span>${htmlEstado(r.tipo, r.estado_final, r.resumen.estado_final_correcto ? undefined : r.estado_inicial)}</div>
     </div>`;
 }
 
@@ -914,7 +991,7 @@ async function simular() {
   if (!datos) return;
   seccionComparacion.hidden = true;
   cargarEnReproductor(datos.resultados[0], datos.configuracion);
-  seccionResultado.scrollIntoView({ behavior: "smooth", block: "start" });
+  seccionResultado.scrollIntoView({ behavior: DESPLAZAMIENTO, block: "start" });
 }
 
 async function comparar() {
@@ -931,10 +1008,10 @@ async function comparar() {
       formulario.querySelector(`input[name="tipo"][value="${tipo}"]`).checked = true;
       formulario.querySelector(`input[name="mutex"][value="${mutex}"]`).checked = true;
       cargarEnReproductor(r, datos.configuracion);
-      seccionResultado.scrollIntoView({ behavior: "smooth", block: "start" });
+      seccionResultado.scrollIntoView({ behavior: DESPLAZAMIENTO, block: "start" });
     });
   });
-  seccionComparacion.scrollIntoView({ behavior: "smooth", block: "start" });
+  seccionComparacion.scrollIntoView({ behavior: DESPLAZAMIENTO, block: "start" });
 }
 
 function htmlComparacion(datos) {
@@ -954,7 +1031,7 @@ function htmlComparacion(datos) {
     return `<div class="celda ${bien ? "ok" : "mal"}">
       <span class="celda-icono" aria-hidden="true">${bien ? "✅" : "⚠️"}</span>
       <strong>${bien ? "Funciona bien" : "Falla"}</strong>
-      <span class="pequeno">Salió mal ${est.inconsistentes} de ${est.repeticiones} veces</span>
+      <span class="pequeno">Salió mal ${est.inconsistentes} de ${plural(est.repeticiones, "vez", "veces")}</span>
       <span class="pequeno tenue">${bien
         ? "Todas imprimieron por turnos y en orden; impresoras libres al final"
         : escapar(detalles.join(" · "))}</span>
@@ -977,12 +1054,12 @@ function htmlComparacion(datos) {
   return `
     <p class="sobretitulo">Comparación</p>
     <h2>Las 4 combinaciones</h2>
-    <p class="tenue pequeno">${cfg.usuarios} personas · ${cfg.impresoras_libres} impresora(s) libre(s) ·
-      cada combinación se repitió ${cfg.repeticiones} veces</p>
+    <p class="tenue pequeno">${plural(cfg.usuarios, "persona", "personas")} · ${plural(cfg.impresoras_libres, "impresora libre", "impresoras libres")} ·
+      cada combinación se repitió ${plural(cfg.repeticiones, "vez", "veces")}</p>
     <div class="matriz">
       <div></div>
       <div class="matriz-cabecera">🔓 Sin candado</div>
-      <div class="matriz-cabecera">🔒 Con candado y fila</div>
+      <div class="matriz-cabecera">🔒 Con candado y fila (semáforo con turnos)</div>
       <div class="matriz-fila">🔢 Contador</div>
       ${celda("basico_sin")}
       ${celda("basico_mutex")}
