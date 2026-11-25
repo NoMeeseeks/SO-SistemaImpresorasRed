@@ -1,26 +1,8 @@
 import threading
 import time
 
-PAUSA_ASIGNACION = 0.01
-
-
-def _registrar(bitacora, operacion, antes, resultado, despues, t_inicio):
-    """Agrega a la bitácora lo que hizo el hilo actual sobre el recurso.
-
-    La bitácora es una lista; list.append es atómico en CPython, así que
-    registrar no agrega ninguna sincronización extra sobre el recurso.
-    """
-    if bitacora is None:
-        return
-    bitacora.append({
-        "hilo": threading.current_thread().name,
-        "operacion": operacion,
-        "antes": antes,
-        "resultado": resultado,
-        "despues": despues,
-        "t_inicio": t_inicio,
-        "t_fin": time.perf_counter(),
-    })
+from bitacora import PAUSA_ASIGNACION, registrar
+from sincronizacion import FilaDeEspera
 
 
 class ContadorImpresoras:
@@ -33,39 +15,56 @@ class ContadorImpresoras:
     def estado(self):
         return self.impresoras_libres
 
-    def asignar(self, usuario, bitacora=None):
+    def hay_libres(self):
+        return self.impresoras_libres > 0
+
+    def asignar(self, usuario, bitacora=None, limite=None):
+        """Un intento de obtener una impresora. Devuelve True si la obtuvo.
+
+        Sin sincronización no bloquea: si no hay impresora devuelve False y
+        el hilo tendrá que volver a intentarlo (espera activa).
+        """
         t_inicio = time.perf_counter()
         # --- INICIO SECCIÓN CRÍTICA (consulta, validación, actualización) ---
-        libres = self.impresoras_libres
+        libres = self.impresoras_libres          # consulta
         exito = False
-        if libres > 0:
+        if libres > 0:                           # validación
             time.sleep(self.pausa)
-            self.impresoras_libres = libres - 1
+            self.impresoras_libres = libres - 1  # actualización
             exito = True
         # --- FIN SECCIÓN CRÍTICA ---
-        _registrar(bitacora, "asignar", libres, exito,
-                   self.impresoras_libres, t_inicio)
+        registrar(bitacora, "asignar", libres, exito, self.impresoras_libres, t_inicio)
         return exito
 
-    def liberar(self):
-        self.impresoras_libres += 1
+    def liberar(self, usuario, impresora, bitacora=None):
+        """Devuelve la impresora: suma 1 al contador (leer, pausa, escribir)."""
+        t_inicio = time.perf_counter()
+        # --- INICIO SECCIÓN CRÍTICA (consulta, actualización) ---
+        libres = self.impresoras_libres          # consulta
+        time.sleep(self.pausa)
+        self.impresoras_libres = libres + 1      # actualización
+        # --- FIN SECCIÓN CRÍTICA ---
+        registrar(bitacora, "liberar", libres, True, self.impresoras_libres, t_inicio)
 
 
 class ContadorImpresorasSincronizado(ContadorImpresoras):
-    """Versión CON sincronización usando un mutex."""
+    """Versión CON sincronización: mutex + variable de condición + fila FIFO."""
 
     def __init__(self, impresoras_libres, pausa=PAUSA_ASIGNACION):
         super().__init__(impresoras_libres, pausa)
-        # Mutex: solo un hilo a la vez puede usar el contador.
-        self.mutex = threading.Lock()
+        self.mutex = threading.Lock()                       # Un hilo a la vez en el contador.
+        self.condicion = threading.Condition(self.mutex)    # Sala de espera sobre el mutex.
+        self.fila = FilaDeEspera(self.condicion)            # Orden de llegada.
 
-    def asignar(self, usuario, bitacora=None):
-        self.mutex.acquire()            # Se adquiere antes de consultar.
-        try:
-            return super().asignar(usuario, bitacora)
-        finally:
-            self.mutex.release()        # Se libera después de actualizar.
+    def asignar(self, usuario, bitacora=None, limite=None):
+        """Bloquea hasta obtener una impresora (o hasta vencer `limite`)."""
+        with self.mutex:                                    # Adquiere el mutex.
+            if not self.fila.esperar_turno(self, usuario, bitacora, limite):
+                return False                                # Se rindió.
+            return super().asignar(usuario, bitacora)       # Sección crítica protegida.
+        # El mutex se libera automáticamente al salir del `with`.
 
-    def liberar(self):
-        with self.mutex:                # Se adquiere y libera automáticamente.
-            super().liberar()
+    def liberar(self, usuario, impresora, bitacora=None):
+        with self.mutex:
+            super().liberar(usuario, impresora, bitacora)
+            self.fila.avisar()                              # Despierta a los que esperan.

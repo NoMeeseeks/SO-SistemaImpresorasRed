@@ -334,3 +334,51 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- ciclo completo: fila de turnos, avance de impresión, lista de verificación ---------- */
+
+.fila-espera {
+  margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--superficie);
+  font-size: .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.fila-espera:empty { display: none; }
+.fila-titulo { font-weight: 700; margin-right: 2px; cursor: help; }
+.ficha-fila {
+  padding: 2px 9px; border-radius: 999px; background: var(--acento-suave); color: var(--texto);
+  font-weight: 600; font-size: .85rem; white-space: nowrap;
+}
+
+.persona { grid-template-rows: auto auto auto; }
+.barra {
+  grid-column: 2; display: block; height: 6px; margin-top: 6px; border-radius: 999px;
+  background: var(--borde); overflow: hidden;
+}
+.barra > span { display: block; height: 100%; background: var(--ok); }
+.estado-imprime .persona-estado { color: var(--ok); font-weight: 600; }
+.estado-listo .persona-estado { color: var(--tenue); }
+.estado-fila .persona-estado, .estado-candado .persona-estado, .estado-mira .persona-estado { color: var(--aviso); }
+.estado-devuelve .persona-estado { color: var(--acento); }
+.estado-rindio .persona-estado { color: var(--mal); }
+
+.resumen { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.resumen li { padding: 5px 10px; border-radius: 8px; background: var(--superficie); font-size: .92rem; }
+.resumen li.ok { color: var(--ok); }
+.resumen li.mal { color: var(--mal); font-weight: 600; }
+.veredicto .problemas { margin-top: 10px; }
+
+.lt-imp { position: absolute; top: 4px; bottom: 4px; border-radius: 3px; opacity: .35; }
+.muestra.imp { background: var(--c0); opacity: .35; }
+.tabla .tiempo { white-space: nowrap; }
+
+/* ---------- escenarios recomendados y velocidad del reproductor ---------- */
+
+.preajustes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 22px; }
+.preajustes-titulo { width: 100%; font-size: .88rem; font-weight: 600; color: var(--tenue); }
+.preajustes button { font-size: .86rem; font-weight: 500; padding: 7px 12px; }
+.controles select {
+  font: inherit; font-size: .85rem; padding: 7px 8px; border-radius: 10px;
+  border: 1px solid var(--borde); background: var(--superficie-2); color: var(--texto);
+}
+@media (max-width: 600px) {
+  .controles select { grid-column: 1 / -1; }
+}

@@ -1,7 +1,8 @@
 import threading
 import time
 
-from recurso_basico import PAUSA_ASIGNACION, _registrar
+from bitacora import PAUSA_ASIGNACION, registrar
+from sincronizacion import FilaDeEspera
 
 
 class RegistroImpresoras:
@@ -20,38 +21,51 @@ class RegistroImpresoras:
                 return nombre
         return None
 
-    def asignar(self, usuario, bitacora=None):
+    def hay_libres(self):
+        return self.buscar_libre() is not None
+
+    def asignar(self, usuario, bitacora=None, limite=None):
+        """Un intento de obtener una impresora. Devuelve su nombre o None."""
         t_inicio = time.perf_counter()
         # --- INICIO SECCIÓN CRÍTICA (consulta, validación, actualización) ---
-        antes = self.estado()
-        impresora = self.buscar_libre()
+        antes = self.estado()                    # consulta
+        impresora = self.buscar_libre()          # validación
         if impresora is not None:
             time.sleep(self.pausa)
-            self.impresoras[impresora] = usuario
+            self.impresoras[impresora] = usuario # actualización
         # --- FIN SECCIÓN CRÍTICA ---
-        _registrar(bitacora, "asignar", antes, impresora,
-                   self.estado(), t_inicio)
+        registrar(bitacora, "asignar", antes, impresora, self.estado(), t_inicio)
         return impresora
 
-    def liberar(self, impresora):
-        self.impresoras[impresora] = None
+    def liberar(self, usuario, impresora, bitacora=None):
+        """Devuelve la impresora: la marca como libre (leer, pausa, escribir)."""
+        t_inicio = time.perf_counter()
+        # --- INICIO SECCIÓN CRÍTICA (consulta, actualización) ---
+        antes = self.estado()                    # consulta
+        time.sleep(self.pausa)
+        self.impresoras[impresora] = None        # actualización
+        # --- FIN SECCIÓN CRÍTICA ---
+        registrar(bitacora, "liberar", antes, impresora, self.estado(), t_inicio,
+                  {"impresora": impresora, "dueno_registrado": antes.get(impresora)})
 
 
 class RegistroImpresorasSincronizado(RegistroImpresoras):
-    """Versión CON sincronización usando un mutex."""
+    """Versión CON sincronización: mutex + variable de condición + fila FIFO."""
 
     def __init__(self, impresoras, pausa=PAUSA_ASIGNACION):
         super().__init__(impresoras, pausa)
-        # Mutex: solo un hilo a la vez puede usar el diccionario.
-        self.mutex = threading.Lock()
+        self.mutex = threading.Lock()                       # Un hilo a la vez en el diccionario.
+        self.condicion = threading.Condition(self.mutex)    # Sala de espera sobre el mutex.
+        self.fila = FilaDeEspera(self.condicion)            # Orden de llegada.
 
-    def asignar(self, usuario, bitacora=None):
-        self.mutex.acquire()            # Se adquiere antes de buscar.
-        try:
-            return super().asignar(usuario, bitacora)
-        finally:
-            self.mutex.release()        # Se libera después de actualizar.
+    def asignar(self, usuario, bitacora=None, limite=None):
+        """Bloquea hasta obtener una impresora (o hasta vencer `limite`)."""
+        with self.mutex:                                    # Adquiere el mutex.
+            if not self.fila.esperar_turno(self, usuario, bitacora, limite):
+                return None                                 # Se rindió.
+            return super().asignar(usuario, bitacora)       # Sección crítica protegida.
 
-    def liberar(self, impresora):
-        with self.mutex:                # Se adquiere y libera automáticamente.
-            super().liberar(impresora)
+    def liberar(self, usuario, impresora, bitacora=None):
+        with self.mutex:
+            super().liberar(usuario, impresora, bitacora)
+            self.fila.avisar()                              # Despierta a los que esperan.

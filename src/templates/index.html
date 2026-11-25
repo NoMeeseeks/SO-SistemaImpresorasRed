@@ -13,9 +13,12 @@
       <h1>¿Qué pasa cuando varias personas imprimen al mismo tiempo?</h1>
       <p class="descripcion">
         En una oficina hay pocas impresoras y varias personas mandan a imprimir a la vez.
-        Un programa decide qué impresora le toca a cada una. Si dos personas revisan las impresoras
-        <strong>exactamente al mismo tiempo</strong>, las dos pueden quedarse con la misma.
-        Aquí puedes probarlo tú mismo.
+        Un programa decide qué impresora le toca a cada una; cuando alguien termina, la devuelve
+        para que la use la siguiente persona. Si dos personas revisan las impresoras
+        <strong>casi al mismo tiempo</strong>, las dos pueden quedarse con la misma y sus
+        documentos salen mezclados. Con candado, en cambio, cada una espera su turno, imprime y devuelve
+        la impresora hasta que todas terminan. Aquí puedes probar ambas cosas y ver el ciclo completo:
+        pedir, esperar, imprimir y devolver.
       </p>
 
       <details class="glosario">
@@ -26,11 +29,17 @@
           <dt>Recurso compartido</dt>
           <dd>La información que todos los hilos leen y modifican: cuántas impresoras están libres o quién tiene cada una.</dd>
           <dt>Sección crítica</dt>
-          <dd>El momento en que un hilo revisa el recurso y lo actualiza. Si dos hilos están ahí a la vez, hay problemas.</dd>
+          <dd>El momento en que un hilo revisa el recurso y lo actualiza (al tomar una impresora o al devolverla). Si dos hilos están ahí a la vez, hay problemas.</dd>
           <dt>Condición de carrera</dt>
           <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, dos personas con la misma impresora.</dd>
           <dt>Mutex (candado)</dt>
-          <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan su turno. En Python es <code>threading.Lock</code>.</dd>
+          <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan a que lo suelten. En Python es <code>threading.Lock</code>; aquí es el candado que viene dentro de <code>threading.Condition</code>.</dd>
+          <dt>Fila de turnos (variable de condición)</dt>
+          <dd>Lista de quienes esperan impresora, en orden de llegada. Quien no encuentra impresora se pone en la fila y se duerme; quien devuelve una impresora avisa a la fila y pasa el primero. En Python: <code>collections.deque</code> + <code>threading.Condition</code> (<code>wait()</code> / <code>notify_all()</code>).</dd>
+          <dt>Semáforo</dt>
+          <dd>Contador de impresoras libres con dos operaciones: pedir (resta 1, o espera si está en 0) y devolver (suma 1 y avisa). El candado + la fila + el contador forman un semáforo con turnos (FIFO). Python trae <code>threading.Semaphore</code>, pero no garantiza el orden de llegada ni deja ver la fila; por eso aquí la fila es explícita.</dd>
+          <dt>Espera activa</dt>
+          <dd>Lo que pasa sin sincronización: el hilo que no encontró impresora vuelve a preguntar una y otra vez hasta ver una libre. No hay fila ni avisos.</dd>
         </dl>
       </details>
     </div>
@@ -71,17 +80,17 @@
             <span class="opcion-cuerpo">
               <span class="opcion-icono" aria-hidden="true">🔓</span>
               <strong>Sin candado</strong>
-              <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo.</span>
-              <span class="opcion-tecnico">Sin sincronización</span>
+              <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo. Quien no encuentra impresora vuelve a preguntar una y otra vez.</span>
+              <span class="opcion-tecnico">Sin sincronización (espera activa)</span>
             </span>
           </label>
           <label class="opcion">
             <input type="radio" name="mutex" value="mutex">
             <span class="opcion-cuerpo">
               <span class="opcion-icono" aria-hidden="true">🔒</span>
-              <strong>Con candado</strong>
-              <span>Solo una persona a la vez puede revisar y cambiar la información; las demás esperan su turno.</span>
-              <span class="opcion-tecnico">Con mutex (threading.Lock)</span>
+              <strong>Con candado y fila</strong>
+              <span>Solo una persona a la vez puede revisar y cambiar la información. Quien no encuentra impresora se pone en la fila y le avisan cuando se devuelve una.</span>
+              <span class="opcion-tecnico">Mutex + variable de condición (threading.Condition): un semáforo con turnos</span>
             </span>
           </label>
         </div>
@@ -109,8 +118,9 @@
             <span class="contador-tecnico">Recursos disponibles</span>
           </div>
         </div>
-        <p class="consejo">💡 Para ver el problema con claridad, empieza con <strong>2 personas y 1 impresora</strong>:
-          solo una debería quedarse con ella.</p>
+        <p class="consejo">💡 Para ver el error: <strong>2 personas y 1 impresora, sin candado</strong>. Para ver la fila y
+          los turnos: <strong>3 personas y 1 impresora, con candado</strong>. Lo correcto es que impriman una tras otra y
+          que al final todas las impresoras queden libres.</p>
       </section>
 
       <details class="avanzado">
@@ -120,16 +130,41 @@
             <span>Tiempo entre revisar y actualizar (ms)</span>
             <input type="number" name="pausa_ms" value="10"
                    min="{{ limites.pausa_ms[0] }}" max="{{ limites.pausa_ms[1] }}">
-            <small>Con 0 ms el error casi nunca aparece; con 10 ms aparece siempre que no hay candado.</small>
+            <small>Lo que tarda un hilo dentro de la sección crítica. Con 0 ms el error casi nunca aparece; con 10 ms aparece siempre que no hay candado.</small>
+          </label>
+          <label>
+            <span>Tiempo por página (ms)</span>
+            <input type="number" name="tiempo_pagina_ms" value="20"
+                   min="{{ limites.tiempo_pagina_ms[0] }}" max="{{ limites.tiempo_pagina_ms[1] }}">
+            <small>Cuánto tarda en imprimirse cada página. Cada persona imprime 1, 2 o 3 páginas.</small>
+          </label>
+          <label>
+            <span>Tiempo entre llegadas (ms)</span>
+            <input type="number" name="llegada_ms" value="5"
+                   min="{{ limites.llegada_ms[0] }}" max="{{ limites.llegada_ms[1] }}">
+            <small>0 = todas llegan exactamente a la vez; 5 = llega una cada 5 ms (así el orden de llegada es Ana, Luis, María…). Con 15 ms se ve qué pasa cuando alguien devuelve una impresora y varias esperan.</small>
+          </label>
+          <label>
+            <span>Cada cuánto vuelve a preguntar (ms, sin candado)</span>
+            <input type="number" name="reintento_ms" value="5"
+                   min="{{ limites.reintento_ms[0] }}" max="{{ limites.reintento_ms[1] }}">
+            <small>Sin fila, la persona que no encontró impresora insiste cada tanto hasta que haya una.</small>
           </label>
           <label>
             <span>Repeticiones</span>
-            <input type="number" name="repeticiones" value="20"
+            <input type="number" name="repeticiones" value="10"
                    min="{{ limites.repeticiones[0] }}" max="{{ limites.repeticiones[1] }}">
             <small>Cuántas veces se repite la simulación para comprobar que el resultado no es casualidad.</small>
           </label>
         </div>
       </details>
+
+      <div class="preajustes">
+        <span class="preajustes-titulo">Escenarios recomendados (configuran todo y simulan):</span>
+        <button type="button" class="boton-secundario" data-preajuste="choque-tomar">🔓 Dos personas chocan al tomar la impresora</button>
+        <button type="button" class="boton-secundario" data-preajuste="choque-devolver">🔓 Chocan al devolverla (3 personas que llegan cada 15 ms)</button>
+        <button type="button" class="boton-secundario" data-preajuste="fila">🔒 Fila y turnos con candado (3 personas)</button>
+      </div>
 
       <div class="acciones">
         <button type="submit" id="boton-simular" class="boton-principal">▶ Simular</button>
@@ -143,11 +178,13 @@
   </main>
 
   <footer class="contenedor pie">
-    Hecho en Python: hilos con <code>threading.Thread</code>, candado con <code>threading.Lock</code>, interfaz con Flask.
+    Hecho en Python: hilos con <code>threading.Thread</code>, candado y fila de turnos con
+    <code>threading.Condition</code> y <code>collections.deque</code>, interfaz con Flask.
   </footer>
 
   <script>
     window.LIMITES = {{ limites | tojson }};
+    window.DEFECTOS = {{ defectos | tojson }};
   </script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
