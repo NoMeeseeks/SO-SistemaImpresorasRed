@@ -119,7 +119,7 @@ export function calcularPose(ctx, i, est, textoEstado) {
         sitio = slot === undefined ? d.dentro(0, 1) : d.muelle(slot, enMuelle[slot].indexOf(p), enMuelle[slot].length);
         break;
       case "listo": sitio = d.aparcado(listos.indexOf(p)); rot = Math.PI / 2; break;
-      case "rindio": sitio = { x: d.salida.x - 0.7 * rendidos.indexOf(p), z: d.salida.z }; rot = Math.PI / 2; break;
+      case "rindio": { const k = rendidos.indexOf(p); sitio = { x: d.salida.x - 0.7 * (k % 4), z: d.salida.z + 0.7 * Math.floor(k / 4) }; rot = Math.PI / 2; break; }
       default: sitio = d.cola(0);
     }
     return {
@@ -175,9 +175,10 @@ export function calcularPose(ctx, i, est, textoEstado) {
         const e = est.personas[p.nombre];
         return (e.estado === "tiene" || e.estado === "imprime") && e.impresora === imp;
       }).map((p) => p.nombre);
+      // Cuelgan fichas solo si el registro tiene un nombre: si dice "libre", el gancho queda vacío
+      // (con banderilla si alguien imprime ahí): el tablero muestra el dict, igual que la tarjeta.
       const nombres = [];
-      if (anotado) nombres.push(anotado);
-      for (const n of usando) if (!nombres.includes(n)) nombres.push(n);
+      if (anotado) { nombres.push(anotado); for (const n of usando) if (!nombres.includes(n)) nombres.push(n); }
       nombres.forEach((nombre, orden) => pupitre.fichas.push({ nombre, gancho, orden, tinta: ctx.tintas[nombre] }));
       const incoherente = nombres.length > 1 || (anotado && !usando.includes(anotado) && est.personas[anotado] && est.personas[anotado].estado !== "devuelve")
         || (!anotado && usando.length > 0);

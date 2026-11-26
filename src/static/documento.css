@@ -21,7 +21,8 @@
 .pliego-estado { margin: 0; font: 700 18px/1.2 var(--rotulo); letter-spacing: .02em; min-width: 16ch; }
 .pliego-controles .etapas { margin: 0; }
 .pliego-botones { display: flex; gap: 8px; margin-left: auto; }
-.pliego-botones button { font-size: 14px; padding: 10px 14px; }
+.pliego-botones button { font-size: 14px; padding: 10px 14px; min-height: 44px; }
+#pliego-impresion:not(.ensamblando) [data-pliego="saltar"] { display: none; }   /* nada que saltar */
 
 .documento { width: 210mm; margin: 0 auto; transform: translateX(6%); }   /* descentrado hacia la derecha */
 .hoja {
@@ -32,6 +33,18 @@
   --mesa: #e9eae6; --papel: #fbfbf9; --papel-2: #f1f1ed; --grafito: #1a1c1e; --tenue: #585d63;
   --filete: rgba(26, 28, 30, .16); --filete-fuerte: rgba(26, 28, 30, .42); --cambio: #ffe58a;
   --ok: #157a45; --ok-fondo: #e4f2e8; --mal: #c0262e; --mal-fondo: #fbe7e6; --ocre-texto: #7a5c00;
+  color-scheme: light;
+}
+
+/* Pantallas estrechas: la hoja fluye a todo el ancho; la barra de botones no se pierde al panear. */
+@media (max-width: 900px) {
+  #pliego-impresion { padding: 12px 12px 48px; }
+  .pliego-controles { margin: -12px -12px 12px; padding: 10px 12px; left: 0; }
+  .documento { width: 100%; transform: none; }
+  .hoja { width: 100%; min-height: 0; padding: 8mm 6mm; }
+  .doc-fichas { grid-template-columns: 1fr; }
+  .doc-narracion { columns: 1; }
+  .doc-heroe { grid-template-columns: 1fr; }
 }
 .hoja + .hoja { margin-top: 0; }
 
@@ -157,7 +170,7 @@
   }
   /* Pie por hoja como línea corrida (predecible en todos los motores de impresión). */
   .hoja::after {
-    content: attr(data-pie); display: block; margin-top: 7pt; padding-top: 3pt; border-top: .4pt solid #585d63; white-space: nowrap; overflow: hidden;
+    content: attr(data-pie); display: block; margin-top: 7pt; padding-top: 3pt; border-top: .4pt solid #585d63;
     font: 500 7pt/1.3 var(--ticket); letter-spacing: .04em; text-transform: uppercase; color: #585d63;
   }
   a { color: inherit; text-decoration: none; }

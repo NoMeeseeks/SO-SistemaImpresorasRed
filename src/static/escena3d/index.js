@@ -51,6 +51,7 @@ function arrancar() {
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: false });
+    renderer.info.autoReset = false;
   } catch (error) {
     console.warn("Escena 3D desactivada:", error && error.message);
     return;
@@ -91,9 +92,11 @@ function arrancar() {
     parallax.y += (parallax.ty - parallax.y) * k;
     if (Math.abs(parallax.tx - parallax.x) > 0.002 || Math.abs(parallax.ty - parallax.y) > 0.002) vivo = true;
     colocarCamara();
+    renderer.info.reset();                       // el HUD cuenta también el pase de sombras
+    const t0 = performance.now();
     renderer.render(mundo.escena, camara);
     actualizarEtiquetas();
-    medir(dt, vivo);
+    medir((performance.now() - t0) / 1000, vivo);   // coste real del cuadro, no el refresco del monitor
     if (vivo) solicitar();
   }
 
@@ -111,7 +114,8 @@ function arrancar() {
     camara.lookAt(_mira);
   }
 
-  // Degradación medida: cuadro medio > 24 ms durante 2 s → sin sombras → sin ornamento.
+  // Degradación medida: coste medio de render > 24 ms sostenido → sin sombras → menos píxeles.
+  // Nunca se oculta nada que signifique algo (rayado del choque, prensa fantasma).
   function medir(dt, animando) {
     if (hud) {
       fpsCuenta++;
@@ -125,10 +129,10 @@ function arrancar() {
     tiempos.push(dt);
     if (tiempos.length > 90) tiempos.shift();
     const suma = tiempos.reduce((a, b) => a + b, 0);
-    if (suma > 2 && suma / tiempos.length > 0.024 && estado.nivelDegradacion < 2) {
+    if (tiempos.length >= 60 && suma / tiempos.length > 0.024 && estado.nivelDegradacion < 2) {
       estado.nivelDegradacion++;
       mundo.degradar(estado.nivelDegradacion);
-      if (estado.nivelDegradacion === 1) renderer.setPixelRatio(1);
+      renderer.setPixelRatio(estado.nivelDegradacion === 1 ? 1 : 0.8);
       tiempos = [];
     }
   }
@@ -223,7 +227,9 @@ function arrancar() {
       if (!el) { el = document.createElement("div"); pool.set(it.clave, el); etiquetas.append(el); }
       if (el.dataset.html !== it.html) { el.innerHTML = it.html; el.dataset.html = it.html; }
       el.className = "etiqueta " + (it.clase || "");
-      el.style.transform = `translate(${x.toFixed(1)}px, ${(y - 8).toFixed(1)}px) translate(-50%, -100%)`;
+      const mitad = el.offsetWidth / 2 + 4;
+      const xc = Math.min(Math.max(x, mitad), Math.max(mitad, w - mitad));
+      el.style.transform = `translate(${xc.toFixed(1)}px, ${(y - 8).toFixed(1)}px) translate(-50%, -100%)`;
       vivas.add(it.clave);
     }
     for (const [clave, el] of pool) if (!vivas.has(clave)) { el.remove(); pool.delete(clave); }
@@ -246,6 +252,9 @@ function arrancar() {
   }
 
   // ---------- disposición y poses
+  function avisoConvencion(dict) {
+    return dict ? "" : "Convención: con un contador el programa no sabe qué impresora usa cada quien; la escena asigna la primera libre solo para dibujar.";
+  }
   function claveDisposicion(cfg, ctx) { return [cfg.tipo, cfg.mutex, cfg.usuarios, cfg.impresoras_libres, ctx ? "sim" : "cfg"].join("|"); }
   function disponerPara(cfg, ctx) {
     estado.dispuestoPara = claveDisposicion(cfg, ctx);
@@ -253,7 +262,7 @@ function arrancar() {
     const impresoras = ctx ? ctx.impresoras : (dict ? ["IMP-1", ...Array.from({ length: cfg.impresoras_libres }, (_, k) => `IMP-${k + 2}`)] : Array.from({ length: cfg.impresoras_libres }, (_, k) => `ranura ${k + 1}`));
     const d = ctx ? ctx.d : distribuir(cfg.usuarios, impresoras.length, cfg.mutex);
     mundo.disponer(d, { mutex: cfg.mutex, nPersonas: cfg.usuarios, impresoras, ctx, dict });
-    aviso.textContent = dict ? "" : "Convención: con un contador el programa no sabe qué impresora usa cada quien; la escena asigna la primera libre solo para dibujar.";
+    aviso.textContent = avisoConvencion(dict);
   }
 
   function aplicarConfiguracion(detalle) {
@@ -282,9 +291,21 @@ function arrancar() {
   });
 
   document.addEventListener("escena:error", () => {
-    estado.modo = "configurando";
     mundo.cargando = false;
+    if (estado.ctx && estado.pose) {
+      // El reproductor anterior sigue vivo en el DOM: la escena vuelve a seguirlo.
+      estado.modo = estado.pose.esFinal ? "final" : "reproduciendo";
+      aviso.textContent = avisoConvencion(estado.ctx.dict);
+      tira.hidden = false;
+      mundo.aplicar(estado.pose, { dur: 200, resumen: true }, performance.now());
+      encuadrar();
+      solicitar();
+      return;
+    }
+    estado.modo = "configurando";
+    aviso.textContent = estado.cfg ? avisoConvencion(estado.cfg.tipo === "complejo") : "";
     if (estado.cfg) aplicarConfiguracion(Object.assign({}, estado.cfg, { origen: "error" }));
+    solicitar();
   });
 
   document.addEventListener("escena:cargar", (ev) => {
@@ -328,8 +349,8 @@ function arrancar() {
   // El capítulo técnico suelta el canvas: pasa a una banda sobre la tabla c–h.
   document.addEventListener("escena:tecnico", (ev) => {
     const { abierto, hueco } = ev.detail;
-    if (estrecho.matches) return;
     if (abierto && hueco) {
+      if (estrecho.matches) return;           // en estrecho el canvas ya es la banda superior
       hueco.append(cont); estado.enHueco = true;
       html.classList.add("tecnico-abierto");
       estado.capituloForzado = "banda";
@@ -359,11 +380,11 @@ function arrancar() {
   cont.addEventListener("pointermove", (ev) => {
     if (ev.pointerType === "touch") return;
     const rect = cont.getBoundingClientRect();
-    parallax.tx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-    parallax.ty = ((ev.clientY - rect.top) / rect.height) * 2 - 1;
-    puntero.set(parallax.tx, -parallax.ty);
+    const nx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((ev.clientY - rect.top) / rect.height) * 2 - 1;
+    puntero.set(nx, -ny);
+    if (!reducida.matches) { parallax.tx = nx; parallax.ty = ny; solicitar(); }
     if (!hoverPendiente) { hoverPendiente = true; requestAnimationFrame(resolverHover); }
-    solicitar();
   });
   cont.addEventListener("pointerleave", () => { parallax.tx = 0; parallax.ty = 0; fijarHover(null); solicitar(); });
   function resolverHover() {
@@ -411,7 +432,7 @@ function arrancar() {
 
   // ---------- captura
   function capturarVistas() {
-    if (!mundo.d) return [];
+    if (!mundo.d || renderer.getContext().isContextLost()) return [];
     mundo.asentar(performance.now());
     const d = mundo.d;
     const vistas = [

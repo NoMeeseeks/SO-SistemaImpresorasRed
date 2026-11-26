@@ -125,7 +125,7 @@ html.con-escena.tecnico-abierto .columna-texto { margin-right: 0; padding-right:
 .etiqueta .tinta { width: 9px; height: 9px; border-radius: 1px; flex: none; }
 .etiqueta .detalle { color: var(--tenue); font-weight: 400; letter-spacing: .02em; text-transform: none; font-family: var(--lectura); font-size: 12px; }
 .etiqueta.maquina { background: var(--maquina-oscura); color: #fff; }
-.etiqueta.alerta { background: var(--mal); color: #fff; }
+.etiqueta.alerta { background: var(--mal); color: var(--papel); }   /* 5.7:1 en los dos turnos */
 .etiqueta.ambar { background: var(--amarillo); color: var(--sobre-amarillo); }
 .etiqueta.resaltada { outline: 2px solid var(--grafito); }
 
@@ -240,9 +240,9 @@ button {
   font: 700 17px/1 var(--rotulo); letter-spacing: .06em; text-transform: uppercase;
   padding: 12px 18px; border-radius: var(--radio); border: 1px solid transparent; cursor: pointer;
   color: var(--grafito); background: var(--papel);
-  transition: transform 80ms var(--salida), background var(--rapido), border-color var(--rapido), box-shadow var(--rapido), opacity var(--rapido);
+  transition: transform 160ms var(--salida), background var(--rapido), border-color var(--rapido), box-shadow var(--rapido), opacity var(--rapido);
 }
-button:active:not(:disabled) { transform: scale(.98); }
+button:active:not(:disabled) { transform: scale(.98); transition-duration: 80ms; }   /* pulsa rápido, suelta suave */
 button:disabled { opacity: .45; cursor: not-allowed; }
 .boton-principal { background: var(--amarillo); color: var(--sobre-amarillo); border-color: var(--amarillo-oscuro); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .14); }
 .boton-principal:hover:not(:disabled) { background: var(--amarillo-claro); }
@@ -260,7 +260,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, select:focus-v
 
 .preajustes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 30px 0 0 60px; }
 .preajustes-titulo { width: 100%; font: 700 13px/1 var(--rotulo); letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); }
-.preajustes button { font-size: 14px; letter-spacing: .04em; text-transform: none; font-family: var(--lectura); font-weight: 700; padding: 8px 12px; }
+.preajustes button { font-size: 14px; letter-spacing: .04em; text-transform: none; font-family: var(--lectura); font-weight: 700; padding: 8px 12px; min-height: 44px; }
 
 /* ---------- reproductor (compacto) ---------- */
 
@@ -272,10 +272,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, select:focus-v
 .resultado-cabecera h2 { font-size: 34px; line-height: 1; }
 .resultado-cabecera .sobretitulo { margin-bottom: 8px; }
 .controles { display: flex; flex-wrap: wrap; gap: 6px; }
-.controles button { padding: 9px 12px; font-size: 14px; background: var(--papel-2); border-color: var(--filete-fuerte); }
+.controles button { padding: 9px 12px; min-height: 44px; font-size: 14px; background: var(--papel-2); border-color: var(--filete-fuerte); }
 .controles .boton-play { background: var(--amarillo); border-color: var(--amarillo-oscuro); color: var(--sobre-amarillo); min-width: 128px; }
 .controles select {
-  font: 700 14px var(--rotulo); letter-spacing: .04em; text-transform: uppercase; padding: 8px 8px; border-radius: var(--radio);
+  font: 700 14px var(--rotulo); letter-spacing: .04em; text-transform: uppercase; padding: 8px 8px; min-height: 44px; border-radius: var(--radio);
   border: 1px solid var(--filete-fuerte); background: var(--papel-2); color: var(--grafito);
 }
 
@@ -407,7 +407,9 @@ html.con-escena .progreso { display: none; }   /* la tira de control bajo el can
 
 /* Silencio: mientras se ensambla el pliego los controles se apartan. */
 html.imprimiendo .controles, html.imprimiendo .formulario .acciones, html.imprimiendo .preajustes,
-html.imprimiendo .avanzado, html.imprimiendo .paso-cuatro .acciones, html.imprimiendo .veredicto .acciones { opacity: 0; pointer-events: none; transition: opacity 300ms; }
+html.imprimiendo .avanzado, html.imprimiendo .paso-cuatro .acciones, html.imprimiendo .veredicto .acciones {
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 300ms, visibility 0s 300ms;
+}
 
 /* ---------- detalle técnico ---------- */
 
@@ -481,6 +483,7 @@ html.imprimiendo .avanzado, html.imprimiendo .paso-cuatro .acciones, html.imprim
   html.con-escena .pagina { grid-template-columns: minmax(0, 1fr); }
   html.con-escena .escena-anclaje { order: -1; height: 38vh; min-height: 220px; z-index: 2; box-shadow: var(--sombra-contacto); }
   html.con-escena .columna-texto { margin-right: 0; padding: 0 16px; }
+  html.con-escena { scroll-padding-top: calc(38vh + 16px); }   /* el resultado no se esconde bajo la banda */
   .escena3d-hueco { margin: 16px -16px 8px; }
   .escena-aviso { left: 12px; top: 10px; max-width: 62%; font-size: 11px; padding: 4px 7px; }
 }
@@ -501,12 +504,13 @@ html.imprimiendo .avanzado, html.imprimiendo .paso-cuatro .acciones, html.imprim
   .glosario dl { grid-template-columns: 1fr; }
   .glosario dd { margin-bottom: 6px; }
   .controles { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; }
-  .controles button { padding: 8px 2px; font-size: 12px; white-space: nowrap; }
+  .controles button { padding: 8px 4px; min-height: 44px; font-size: 12px; white-space: nowrap; }
   .controles .boton-play { order: -1; grid-column: 1 / -1; }
   .controles select { grid-column: 1 / -1; }
   .lt-fila { grid-template-columns: 96px 1fr; }
   .lt-eje { margin-left: 104px; }
   html.con-escena .escena-anclaje { height: 30vh; min-height: 180px; }
+  html.con-escena { scroll-padding-top: calc(30vh + 16px); }
   .tira { padding: 10px 12px; }
 }
 

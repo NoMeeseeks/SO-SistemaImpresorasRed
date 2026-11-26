@@ -384,6 +384,53 @@ const conEscena = (page) => page.evaluate(() => document.documentElement.classLi
     return { detalle: "cancelado sin imprimir; el segundo intento imprime una vez" };
   });
 
+  // ---------- T15 error del servidor con una simulación cargada: la escena sigue a las tarjetas
+  await prueba("T15 error del servidor con reproductor vivo: la escena no vuelve a configuración", async () => {
+    const { page, contexto, errores } = await nuevaPagina(browser);
+    await page.goto(URL + "/?tirada=42");
+    await page.waitForTimeout(800);
+    if (!(await conEscena(page))) { await contexto.close(); return { omitida: true, detalle: "sin WebGL en este navegador" }; }
+    await page.locator('[data-preajuste="fila"]').click();
+    await esperarSimulacion(page);
+    await page.evaluate(() => window.appImpresoras.irAlPaso(5));
+    await page.route("**/api/simular", (ruta) => ruta.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "boom" }) }));
+    await page.locator("#boton-simular").click();
+    await page.waitForSelector("#error:not([hidden])", { timeout: 10000 });
+    await page.waitForTimeout(400);
+    const antes = await page.evaluate(() => ({ modo: window.escena3d.estado.modo, paso: window.escena3d.pose.paso, aviso: document.querySelector(".escena-aviso").textContent }));
+    afirmar(antes.modo !== "configurando" && antes.paso !== "configuracion", "tras el error: " + JSON.stringify(antes));
+    afirmar(!antes.aviso.includes("Simulando"), "el aviso de carga no se retiró: " + antes.aviso);
+    const dif = await page.evaluate(() => {
+      window.appImpresoras.irAlPaso(9);
+      const pose = window.escena3d.pose;
+      return pose.carros.filter((c) => !document.querySelector(`.persona[data-persona="${CSS.escape(c.nombre)}"]`).classList.contains("estado-" + c.estado)).map((c) => c.nombre);
+    });
+    afirmar(dif.length === 0, "desincronizados tras el error: " + dif.join(", "));
+    const reales = errores.filter((e) => !e.includes("Failed to load resource"));   // el 400 simulado no es un error de la página
+    afirmar(reales.length === 0, "errores JS: " + reales.join(" | "));
+    await contexto.close();
+    return { detalle: "la escena siguió el paso 9 tras un 400 del servidor" };
+  });
+
+  // ---------- T16 «Imprimir ahora» durante el ensamblado: una sola impresión
+  await prueba("T16 Imprimir ahora durante el ensamblado: imprime una sola vez", async () => {
+    const { page, contexto, errores } = await nuevaPagina(browser);
+    await page.goto(URL + "/?tirada=42");
+    await page.waitForTimeout(800);
+    await page.locator('[data-preajuste="choque-tomar"]').click();
+    await esperarSimulacion(page);
+    await page.locator("[data-imprimir]").click();
+    await page.waitForSelector("#pliego-impresion:not([hidden])", { timeout: 15000 });
+    await page.locator('[data-pliego="imprimir"]').click();
+    await page.waitForFunction(() => window.__impresiones >= 1, null, { timeout: 15000 });
+    await page.waitForTimeout(3000);
+    const estado = await page.evaluate(() => ({ impresiones: window.__impresiones, saltar: getComputedStyle(document.querySelector('[data-pliego="saltar"]')).display, texto: document.querySelector(".pliego-estado").textContent }));
+    afirmar(estado.impresiones === 1 && estado.saltar === "none", JSON.stringify(estado));
+    afirmar(errores.length === 0, "errores JS: " + errores.join(" | "));
+    await contexto.close();
+    return { detalle: `${estado.texto}; «Saltar» oculto al terminar` };
+  });
+
   await browser.close();
   const fallidas = resultados.filter((r) => !r.ok);
   const omitidas = resultados.filter((r) => r.omitida);

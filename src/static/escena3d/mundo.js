@@ -279,7 +279,7 @@ export class Mundo {
     for (const im of [this.carroCuerpo, this.carroRuedas, this.carroLatas, this.carroMastil, this.carroLamparas]) {
       im.count = n; im.frustumCulled = false; this.escena.add(im);
     }
-    this.carroCuerpo.castShadow = true; this.carroLatas.castShadow = true; this.carroRuedas.castShadow = true;
+    this.carroCuerpo.castShadow = true;      // latas y ruedas no proyectan: dos llamadas menos en el pase de sombras
     this.carroCuerpo.receiveShadow = true;
     // El raycast de InstancedMesh usa una esfera envolvente que Three calcula una sola vez:
     // se fija una que cubre toda la nave para que el hover funcione dondequiera que esté el carro.
@@ -792,9 +792,9 @@ export class Mundo {
     }
   }
 
-  // Degradación medida: primero las sombras, después el ornamento.
+  // Degradación medida: primero las sombras, después la nitidez del suelo. Nada con significado se oculta.
   degradar(nivel) {
     if (nivel >= 1) { this.sol.castShadow = false; }
-    if (nivel >= 2) { this.rayado.visible = false; this.fantasma.visible = false; }
+    if (nivel >= 2) { this.sueloTextura.anisotropy = 1; this.sueloTextura.needsUpdate = true; }
   }
 }

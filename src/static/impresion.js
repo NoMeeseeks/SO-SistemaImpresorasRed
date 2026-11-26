@@ -20,7 +20,7 @@ function glifos(htmlTexto) {
   return htmlTexto.replace(EMOJIS, (e) => `<svg class="glifo" aria-hidden="true"><use href="#g-${GLIFOS[e]}"/></svg>`);
 }
 
-const estado = { dialogo: null, animaciones: [], ensamblando: false, sincrono: false, focoPrevio: null, listo: false, sesion: 0, enCurso: false, camaraVolada: false };
+const estado = { dialogo: null, animaciones: [], ensamblando: false, sincrono: false, focoPrevio: null, listo: false, sesion: 0, enCurso: false, camaraVolada: false, saltado: false };
 
 if (api) {
   document.addEventListener("app:imprimir", (ev) => {
@@ -84,7 +84,7 @@ async function iniciar(detalle) {
     await coreografia();
     if (!vigente() || estado.dialogo.hidden) return;
     estado.listo = true;
-    fijarEstado(`Pliego listo · ${estado.dialogo.querySelectorAll(".hoja").length} páginas`);
+    fijarEstado(`Pliego listo · ${estado.dialogo.querySelectorAll(".hoja").length} secciones`);
     const boton = estado.dialogo.querySelector('[data-pliego="imprimir"]');
     boton.focus();
     window.print();
@@ -121,7 +121,7 @@ function construir({ r, cfg, pasos, i, capturas, datosComparacion }) {
     estado.dialogo.addEventListener("click", (ev) => {
       const boton = ev.target.closest("[data-pliego]");
       if (!boton) return;
-      if (boton.dataset.pliego === "imprimir") window.print();
+      if (boton.dataset.pliego === "imprimir") { if (estado.ensamblando) saltar(); else window.print(); }   // saltar ya imprime una vez al terminar
       if (boton.dataset.pliego === "volver") cerrar();
       if (boton.dataset.pliego === "saltar") saltar();
     });
@@ -141,7 +141,8 @@ function construir({ r, cfg, pasos, i, capturas, datosComparacion }) {
   const previos = r.personas.filter((p) => p.previo);
   const prensas = r.tipo === "complejo" ? Object.keys(r.estado_inicial).length : cfg.impresoras_libres;
   const subtitulo = `${titulo} · ${api.plural(participantes.length, "carro", "carros")}${previos.length ? ` + ${previos.map((p) => p.nombre).join(", ")} (ya imprimía)` : ""} · ${api.plural(prensas, "prensa", "prensas")}`;
-  const notaCaptura = pasoCaptura === total - 1 ? "Estado final" : `Captura en el paso ${pasoCaptura + 1} de ${total}`;
+  const notaCaptura = !capturas.length ? "Sin captura de la escena" : (pasoCaptura === total - 1 ? "Estado final" : `Captura en el paso ${pasoCaptura + 1} de ${total}`);
+  const escenaNota = window.escena3d ? `escena con Three.js r169 ${window.THREE_LOCAL ? "vendorizado" : "cargado desde el CDN"}` : "sin escena 3D";
 
   const heroe = capturaHeroe
     ? `<figure class="doc-heroe pieza" data-pieza="captura">
@@ -221,10 +222,10 @@ function construir({ r, cfg, pasos, i, capturas, datosComparacion }) {
       ${matriz}
       <h3 class="doc-h3">Configuración (reproducible)</h3>
       <pre class="doc-json">${e(JSON.stringify(configuracion, null, 1).replace(/\n\s*/g, " "))}</pre>
-      <p class="doc-colofon">Hecho en Python: <code>threading.Thread</code>, <code>threading.Lock</code> + <code>threading.Condition</code> y fila FIFO por turnos (un semáforo con turnos); interfaz con Flask; escena con Three.js r169 vendorizado. Tirada n.º ${e(tirada)} · ${e(notaCaptura.toLowerCase())} · ${e(fecha)} ${e(hora)}.</p>
+      <p class="doc-colofon">Hecho en Python: <code>threading.Thread</code>, <code>threading.Lock</code> + <code>threading.Condition</code> y fila FIFO por turnos (un semáforo con turnos); interfaz con Flask; ${e(escenaNota)}. Tirada n.º ${e(tirada)} · ${e(notaCaptura.toLowerCase())} · ${e(fecha)} ${e(hora)}.</p>
     </section>`;
 
-  const pie = `Sistema de Impresoras en Red · Orden de trabajo · ${titulo} · tirada ${tirada}`;
+  const pie = `Orden de trabajo · ${titulo} · tirada ${tirada}`;
   estado.dialogo.innerHTML = `
     <div class="pliego-controles">
       <p class="pliego-estado" aria-live="polite">Ensamblando el pliego…</p>
@@ -239,7 +240,7 @@ function construir({ r, cfg, pasos, i, capturas, datosComparacion }) {
       </div>
     </div>
     <article class="documento">${pagina1}${pagina2}${pagina3}</article>`;
-  estado.dialogo.querySelectorAll(".hoja").forEach((h, k, todas) => { h.dataset.pie = `${pie} · hoja ${k + 1} de ${todas.length}`; });
+  estado.dialogo.querySelectorAll(".hoja").forEach((h, k, todas) => { h.dataset.pie = `${pie} · sección ${k + 1} de ${todas.length}`; });
   // Los detalles plegados de la página se abren dentro del documento.
   estado.dialogo.querySelectorAll("details").forEach((d) => { d.open = true; });
 }
@@ -248,7 +249,8 @@ function construir({ r, cfg, pasos, i, capturas, datosComparacion }) {
 function svgTira(r) {
   const tMax = Math.max(1, ...r.eventos.map((ev) => ev.t_fin));
   const personas = r.personas.slice().sort((a, b) => api.numeroHilo(a.hilo) - api.numeroHilo(b.hilo));
-  const W = 700, izq = 110, der = 10, filaAlto = 12, H = personas.length * filaAlto + 22;
+  const filaAlto = personas.length > 8 ? 8 : 12;
+  const W = 700, izq = 110, der = 10, H = personas.length * filaAlto + 22;
   const x = (t) => izq + (t / tMax) * (W - izq - der);
   const colores = getComputedStyle(document.documentElement);
   const tinta = (hilo) => colores.getPropertyValue("--" + api.claseColor(hilo).replace("hilo-", "")).trim() || "#1a1c1e";
@@ -364,10 +366,17 @@ function cerrar(opciones) {
 }
 
 function saltar() {
+  estado.saltado = true;
   for (const a of estado.animaciones) { try { a.finish(); } catch (_) { /* ya terminó */ } }
   estado.animaciones = [];
   estado.ensamblando = false;
-  if (estado.dialogo) estado.dialogo.classList.remove("ensamblando");
+  if (estado.dialogo) terminarEnSeco(estado.dialogo);
+}
+
+// Deja todas las piezas en su estado final sin animación.
+function terminarEnSeco(d) {
+  d.querySelectorAll(".hoja-1, .pieza, .marcas i").forEach((p) => { p.style.opacity = "1"; p.style.transform = "none"; p.style.clipPath = "none"; });
+  d.classList.remove("ensamblando");
 }
 
 function animar(el, cuadros, opciones) {
@@ -379,12 +388,14 @@ function animar(el, cuadros, opciones) {
 async function coreografia() {
   const d = estado.dialogo;
   estado.ensamblando = true;
+  estado.saltado = false;
   const suave = reducida.matches;
   const salida = "cubic-bezier(.16, 1, .3, 1)";
   const hoja = d.querySelector(".hoja-1");
   fijarEstado("Mesa de montaje");
   // La hoja se posa sobre el hormigón.
   await animar(hoja, suave ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: suave ? 160 : 320, easing: salida });
+  if (estado.saltado) return;                                  // Esc o "Saltar": todo queda en seco
   // Marcas de corte, escalonadas.
   const marcas = [...d.querySelectorAll(".marcas i")];
   marcas.forEach((m, k) => animar(m, [{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "none" }], { duration: suave ? 120 : 180, delay: suave ? 0 : k * 60, easing: salida }));
@@ -393,6 +404,7 @@ async function coreografia() {
   const captura = d.querySelector('[data-pieza="captura"]');
   if (captura) {
     await animar(captura, suave ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1, clipPath: "inset(0 0 100% 0)" }, { opacity: 1, clipPath: "inset(0 0 0 0)" }], { duration: suave ? 200 : 420, easing: salida });
+    if (estado.saltado) return;
   }
   // Imposición: las piezas se posan en su casilla y "sellan".
   fijarEstado("Imposición de las etapas");
@@ -401,8 +413,7 @@ async function coreografia() {
     suave ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(18px)" }, { opacity: .85, transform: "none", offset: .7 }, { opacity: 1, transform: "none" }],
     { duration: suave ? 160 : 340, delay: suave ? 0 : k * 140, easing: salida }));
   await Promise.all(promesas);
-  // El resto del documento aparece sin ceremonia.
-  d.querySelectorAll(".hoja:not(.hoja-1) .pieza").forEach((p) => { p.style.opacity = "1"; });
+  if (estado.saltado) return;
   d.classList.remove("ensamblando");
   estado.ensamblando = false;
 }
