@@ -15,8 +15,9 @@
         En una oficina hay pocas impresoras y varias personas mandan a imprimir a la vez.
         Un programa decide qué impresora le toca a cada una; cuando alguien termina, la devuelve
         para que la use la siguiente persona. Si dos personas revisan las impresoras
-        <strong>casi al mismo tiempo</strong>, las dos pueden quedarse con la misma y sus
-        documentos salen mezclados. Con candado, en cambio, cada una espera su turno, imprime y devuelve
+        <strong>casi al mismo tiempo</strong>, el programa puede entregarles la misma impresora a las dos.
+        La impresora imprime un documento a la vez, así que una tiene que esperar frente a ella, y el
+        programa termina creyendo que tiene más impresoras de las que hay. Con candado, en cambio, cada una espera su turno, imprime y devuelve
         la impresora hasta que todas terminan. Aquí puedes probar ambas cosas y ver el ciclo completo:
         pedir, esperar, imprimir y devolver.
       </p>
@@ -31,7 +32,7 @@
           <dt>Sección crítica</dt>
           <dd>El momento en que un hilo revisa el recurso y lo actualiza (al tomar una impresora o al devolverla). Si dos hilos están ahí a la vez, hay problemas.</dd>
           <dt>Condición de carrera</dt>
-          <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, dos personas con la misma impresora.</dd>
+          <dd>El error que ocurre cuando el resultado depende de qué hilo llega primero; por ejemplo, que el programa le entregue la misma impresora a dos personas.</dd>
           <dt>Mutex (candado)</dt>
           <dd>Un mecanismo que deja entrar a la sección crítica a un solo hilo a la vez; los demás esperan a que lo suelten. En Python es <code>threading.Lock</code>; aquí se crea explícitamente (<code>self.mutex</code>) y se le pasa a <code>threading.Condition(self.mutex)</code>, que lo usa como su candado.</dd>
           <dt>Fila de turnos (variable de condición)</dt>
@@ -65,7 +66,7 @@
             <span class="opcion-cuerpo">
               <span class="opcion-icono" aria-hidden="true">📋</span>
               <strong>Una lista con nombres</strong>
-              <span>Sabe <em>qué impresora</em> tiene cada persona. Ejemplo: <code>IMP-1: Pedro, IMP-2: libre</code></span>
+              <span>Sabe <em>qué impresora</em> tiene cada persona. Al empezar todas están libres: <code>IMP-1: libre, IMP-2: libre</code></span>
               <span class="opcion-tecnico">Recurso de tipo complejo (dict)</span>
             </span>
           </label>
@@ -80,7 +81,7 @@
             <span class="opcion-cuerpo">
               <span class="opcion-icono" aria-hidden="true">🔓</span>
               <strong>Sin candado</strong>
-              <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo. Quien no encuentra impresora vuelve a preguntar una y otra vez.</span>
+              <span>Todos revisan y cambian la información cuando quieren, aunque otro lo esté haciendo. Quien no encuentra impresora vuelve a preguntar una y otra vez. Si el programa entrega la misma impresora a varias personas, la impresora imprime un documento a la vez y las demás esperan frente a ella.</span>
               <span class="opcion-tecnico">Sin sincronización (espera activa)</span>
             </span>
           </label>
@@ -97,7 +98,7 @@
       </section>
 
       <section class="paso">
-        <h2><span class="numero">3</span> ¿Cuántas personas y cuántas impresoras libres?</h2>
+        <h2><span class="numero">3</span> ¿Cuántas personas y cuántas impresoras?</h2>
         <div class="contadores">
           <div class="contador">
             <span class="contador-titulo">👤 Personas que mandan a imprimir</span>
@@ -109,7 +110,7 @@
             <span class="contador-tecnico">Hilos</span>
           </div>
           <div class="contador">
-            <span class="contador-titulo">🖨️ Impresoras libres</span>
+            <span class="contador-titulo">🖨️ Impresoras (al empezar, todas libres)</span>
             <div class="contador-control">
               <button type="button" class="menos" data-campo="impresoras_libres" aria-label="Quitar una impresora">−</button>
               <output id="valor-impresoras_libres">1</output>
@@ -118,8 +119,9 @@
             <span class="contador-tecnico">Recursos disponibles</span>
           </div>
         </div>
-        <p class="consejo">💡 Para ver el error: <strong>2 personas y 1 impresora, sin candado</strong>. Para ver la fila y
-          los turnos: <strong>3 personas y 1 impresora, con candado</strong>. Lo correcto es que impriman una tras otra y
+        <p class="consejo">💡 Para ver el error: <strong>3 personas y 1 impresora, sin candado</strong> (el programa entrega
+          la impresora a las 3; dos esperan frente a ella y al final cree tener más impresoras de las que hay). Para ver la
+          fila y los turnos: <strong>3 personas y 1 impresora, con candado</strong>. Lo correcto es que impriman una tras otra y
           que al final todas las impresoras queden libres.</p>
       </section>
 

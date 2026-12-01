@@ -5,8 +5,13 @@ Cada ejecución lanza N hilos Usuario que completan el ciclo de vida de una
 impresión: pedir una impresora, esperar si no hay, imprimir y devolverla.
 Cada hilo registra en una bitácora su identificación, la operación, el
 estado del recurso antes, el resultado y el estado después. Al final se
-valida que nadie imprimiera a la vez en la misma impresora, que se
-respetara el orden de llegada y que todas las impresoras quedaran libres.
+valida que el programa nunca entregara más impresoras de las que hay (ni la
+misma impresora a dos personas), que se respetara el orden de llegada y que
+al final el recurso volviera a decir que todas las impresoras están libres.
+
+Las impresoras de verdad (impresoras_fisicas.py) imprimen un documento a la
+vez: si el programa se equivoca y entrega la misma impresora a varias
+personas, la segunda espera frente a ella; los documentos nunca se mezclan.
 """
 
 import math
@@ -14,19 +19,13 @@ import threading
 import time
 
 from recurso_basico import ContadorImpresoras, ContadorImpresorasSincronizado
+from impresoras_fisicas import ImpresorasFisicas
 from recurso_complejo import RegistroImpresoras, RegistroImpresorasSincronizado
 from usuario import Usuario
 
 NOMBRES = ["Ana", "Luis", "María", "Carlos", "Sofía", "Jorge", "Lucía",
            "Diego", "Elena", "Mateo", "Valeria", "Andrés", "Camila",
            "Pablo", "Daniela", "Tomás", "Paula", "Héctor", "Julia", "Iván"]
-
-# En el recurso complejo, Pedro ya está imprimiendo en IMP-1 cuando empieza
-# la simulación; termina sus páginas y la devuelve como todos los demás.
-USUARIO_PREVIO = "Pedro"
-IMPRESORA_PREVIA = "IMP-1"
-PAGINAS_PREVIO = 2
-HILO_PREVIO = "Hilo-0"
 
 VERSIONES = {
     "basico_sin": {
@@ -64,7 +63,7 @@ TIEMPO_MAXIMO_S = 30
 SOBRECARGA_SLEEP_S = 0.003   # time.sleep suele despertar unos ms tarde.
 
 # Orden en que se muestran los motivos de fallo (del más grave al menos).
-ORDEN_MOTIVOS = ["carrera", "mezclados", "estado_final", "liberacion", "orden", "sin_imprimir"]
+ORDEN_MOTIVOS = ["carrera", "de_mas", "estado_final", "liberacion", "orden", "sin_imprimir"]
 
 
 def paginas_de(indice):
@@ -83,14 +82,16 @@ def _plural(n, singular, plural):
     return "%d %s" % (n, singular if n == 1 else plural)
 
 
-def crear_recurso(clave, impresoras_libres, pausa):
+def nombres_impresoras(cantidad):
+    return ["IMP-%d" % (i + 1) for i in range(cantidad)]
+
+
+def crear_recurso(clave, impresoras, pausa):
+    """Al empezar todas las impresoras están libres: contador = P o lista vacía de nombres."""
     version = VERSIONES[clave]
     if version["tipo"] == "basico":
-        return version["clase"](impresoras_libres, pausa)
-    impresoras = {IMPRESORA_PREVIA: USUARIO_PREVIO}
-    for i in range(impresoras_libres):
-        impresoras["IMP-%d" % (i + 2)] = None
-    return version["clase"](impresoras, pausa)
+        return version["clase"](impresoras, pausa)
+    return version["clase"]({nombre: None for nombre in nombres_impresoras(impresoras)}, pausa)
 
 
 def _exito(e):
@@ -115,6 +116,9 @@ def _texto_resultado(tipo, e):
         if not r:
             return "Se rindió tras esperar %.1f s en la fila" % d.get("espera_s", 0)
         return "Esperó en la fila (puesto %d) y le tocó el turno" % d["posicion"]
+    if op == "esperar_impresora":
+        return "Esperó %d ms frente a %s: estaba imprimiendo lo de %s" % (
+            round(e["t_fin"] - e["t_inicio"]), r, _lista(d["ocupada_por"]))
     if op == "imprimir":
         return "Imprimió %s (%d ms)" % (_plural(r, "página", "páginas"), round(e["t_fin"] - e["t_inicio"]))
     if op == "liberar":
@@ -205,16 +209,18 @@ def _choques(tipo, eventos):
 
 def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eventos,
             tiempo_limite_s=None):
-    """Devuelve (correcto, problemas, resumen, choques). Cada problema es {"tipo", "texto"}.
-
-    `total` e `imprimieron` cuentan solo a quienes piden impresora; quien ya
-    imprimía al empezar (Pedro) se reporta aparte en `previos_terminaron`.
-    """
+    """Devuelve (correcto, problemas, resumen, choques). Cada problema es {"tipo", "texto"}."""
     problemas = []
-    participantes = [p for p in personas if not p["previo"]]
-    total = len(participantes)
+    total = len(personas)
     sin_imprimir = [p["nombre"] for p in personas if not p["imprimio"]]
-    previos_terminaron = all(p["imprimio"] for p in personas if p["previo"])
+    esperaron = [e["usuario"] for e in eventos if e["operacion"] == "esperar_impresora"]
+
+    def frase_espera(quienes):
+        quienes = [q for q in esperaron if q in quienes]
+        if not quienes:
+            return ""
+        return (": como la impresora imprime un documento a la vez, %s %s que esperar frente a ella"
+                % (_lista(quienes), "tuvo" if len(quienes) == 1 else "tuvieron"))
 
     # Condición de carrera: dos hilos en la sección crítica a la vez.
     choques = _choques(tipo, eventos)
@@ -223,8 +229,9 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
             "Hubo %s en que dos personas revisaron y cambiaron la información a la vez "
             "(condición de carrera)." % _plural(len(choques), "momento", "momentos")})
 
-    # Nunca más personas imprimiendo que impresoras (básico) ni dos en la
-    # misma impresora (complejo). Intervalo de uso: [obtuvo, devolvió].
+    # El programa nunca debe entregar más impresoras de las que hay (básico)
+    # ni la misma impresora a dos personas (complejo). Intervalo en que la
+    # persona tiene la impresora según el programa: [obtuvo, devolvió].
     def intervalo(p):
         fin = p["t_libera"] if p["t_libera"] is not None else float("inf")
         return (p["t_obtiene"], fin, p["nombre"])
@@ -236,9 +243,9 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
         if maximo > impresoras_libres:
             en_conflicto = quienes
             cuantas = "una sola impresora" if impresoras_libres == 1 else "solo %d impresoras" % impresoras_libres
-            problemas.append({"tipo": "mezclados", "texto":
-                "Hubo %d personas imprimiendo a la vez (%s) con %s: sus documentos se mezclaron."
-                % (maximo, _lista(quienes), cuantas)})
+            problemas.append({"tipo": "de_mas", "texto":
+                "El programa entregó impresora a %d personas a la vez (%s) y hay %s%s."
+                % (maximo, _lista(quienes), cuantas, frase_espera(quienes))})
     else:
         por_impresora = {}
         for p in con_impresora:
@@ -250,8 +257,8 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
             if cuantos > 1:
                 en_conflicto.extend(q for q in quienes if q not in en_conflicto)
                 impresoras_en_conflicto.append(imp)
-                problemas.append({"tipo": "mezclados", "texto":
-                    "%s fue usada a la vez por %s: sus documentos se mezclaron." % (imp, _lista(quienes))})
+                problemas.append({"tipo": "de_mas", "texto":
+                    "El programa entregó %s a %s a la vez%s." % (imp, _lista(quienes), frase_espera(quienes))})
 
     # El recurso debe volver a su estado inicial (básico) o quedar todo libre (complejo).
     if tipo == "basico":
@@ -260,9 +267,10 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
         if diferencia != 0:
             problemas.append({"tipo": "estado_final", "texto":
                 "El contador terminó en %d y debía volver a %d: cuando dos personas lo cambian a la vez "
-                "solo cuenta una de las dos (se pierden restas o sumas), así que el programa cree que hay "
-                "%s impresoras de las que existen."
-                % (estado_final, estado_inicial, "más" if diferencia > 0 else "menos")})
+                "solo cuenta una de las dos (se pierden restas o sumas), así que el programa cree tener "
+                "%s y en realidad hay %s."
+                % (estado_final, estado_inicial, _plural(estado_final, "impresora libre", "impresoras libres"),
+                   _plural(estado_inicial, "impresora", "impresoras"))})
     else:
         estado_final_correcto = all(v is None for v in estado_final.values())
         for imp in estado_inicial:
@@ -323,12 +331,12 @@ def validar(tipo, estado_inicial, estado_final, personas, impresoras_libres, eve
     motivos = [m for m in ORDEN_MOTIVOS if any(p["tipo"] == m for p in problemas)]
     resumen = {
         "total": total,
-        "imprimieron": sum(1 for p in participantes if p["imprimio"]),
-        "previos_terminaron": previos_terminaron,
+        "imprimieron": sum(1 for p in personas if p["imprimio"]),
         "personas_sin_imprimir": sin_imprimir,
         "choques": len(choques),
         "max_simultaneos": maximo,
-        "documentos_mezclados": bool(en_conflicto),
+        "asignadas_de_mas": bool(en_conflicto),
+        "esperaron_impresora": esperaron,
         "en_conflicto": en_conflicto,
         "impresoras_en_conflicto": impresoras_en_conflicto,
         "estado_final_correcto": estado_final_correcto,
@@ -343,19 +351,17 @@ def ejecutar_una_vez(clave, cfg):
     tipo = version["tipo"]
     n, libres = cfg["usuarios"], cfg["impresoras_libres"]
     recurso = crear_recurso(clave, libres, cfg["pausa_ms"] / 1000)
+    fisicas = ImpresorasFisicas(nombres_impresoras(libres))
     estado_inicial = recurso.estado()
 
     bitacora = []
     hilos = []
     comunes = dict(tiempo_pagina=cfg["tiempo_pagina_ms"] / 1000, reintento=cfg["reintento_ms"] / 1000,
                    tiempo_limite=cfg["tiempo_limite_s"])
-    barrera = threading.Barrier(n + (1 if tipo == "complejo" else 0))
-    if tipo == "complejo":
-        hilos.append(Usuario(USUARIO_PREVIO, recurso, barrera, bitacora, nombre_hilo=HILO_PREVIO,
-                             paginas=PAGINAS_PREVIO, impresora_inicial=IMPRESORA_PREVIA, **comunes))
+    barrera = threading.Barrier(n)
     for i in range(n):
         nombre = NOMBRES[i] if i < len(NOMBRES) else "Usuario-%d" % (i + 1)
-        hilos.append(Usuario(nombre, recurso, barrera, bitacora, nombre_hilo="Hilo-%d" % (i + 1),
+        hilos.append(Usuario(nombre, recurso, fisicas, barrera, bitacora, nombre_hilo="Hilo-%d" % (i + 1),
                              paginas=paginas_de(i), llegada=i * cfg["llegada_ms"] / 1000, **comunes))
 
     t0 = time.perf_counter()
@@ -394,10 +400,9 @@ def ejecutar_una_vez(clave, cfg):
     # (Con candado, la fila de turnos atiende exactamente en ese orden.)
     primera_consulta = {}
     for e in eventos:
-        if e["operacion"] != "imprimir":
+        if e["operacion"] not in ("imprimir", "esperar_impresora"):
             primera_consulta.setdefault(e["hilo"], e["t_inicio"])
-    participantes = [h for h in hilos if h.impresora_inicial is None]
-    orden = sorted(participantes, key=lambda h: (ms(h.t_solicitud) if h.t_solicitud else float("inf"), h.name))
+    orden = sorted(hilos, key=lambda h: (ms(h.t_solicitud) if h.t_solicitud else float("inf"), h.name))
     orden_llegada = {h.name: i + 1 for i, h in enumerate(orden)}
 
     personas = []
@@ -407,26 +412,29 @@ def ejecutar_una_vez(clave, cfg):
         liberado = next((e for e in propios if e["operacion"] == "liberar"), None)
         rendicion = next((e for e in propios if e["operacion"] in ("esperar", "reintentar")
                           and e["detalle"].get("rindio")), None)
-        previo = h.impresora_inicial is not None
+        espera_fisica = next((e for e in propios if e["operacion"] == "esperar_impresora"), None)
         t_solicitud = ms(h.t_solicitud)
-        t_obtiene = asignado["t_fin"] if asignado else (ms(h.t_obtiene) if previo else None)
+        t_obtiene = asignado["t_fin"] if asignado else None
         personas.append({
             "hilo": h.name,
             "id_hilo": h.ident,
             "nombre": h.nombre,
-            "previo": previo,
             "orden_llegada": orden_llegada.get(h.name),
             "paginas": h.paginas,
             "impresora": h.resultado if isinstance(h.resultado, str) else None,
+            "impresora_fisica": h.impresora_fisica,
             "intentos": h.intentos,
             "imprimio": liberado is not None,
             "se_rindio": h.se_rindio,
             "t_solicitud": t_solicitud,
-            "t_consulta": None if previo else primera_consulta.get(h.name),
+            "t_consulta": primera_consulta.get(h.name),
             "t_revisa": asignado["t_inicio"] if asignado else None,
             "t_rendicion": rendicion["t_fin"] if rendicion else None,
             "t_obtiene": t_obtiene,
+            "t_empieza_impresion": ms(h.t_empieza_impresion),
             "t_fin_impresion": ms(h.t_fin_impresion),
+            "espera_impresora_ms": (round(espera_fisica["t_fin"] - espera_fisica["t_inicio"], 3)
+                                    if espera_fisica else None),
             "t_libera": liberado["t_fin"] if liberado else None,
             "espera_ms": round(t_obtiene - t_solicitud, 3) if asignado else None,
         })
@@ -468,11 +476,10 @@ def _entero(config, campo):
 def estimar_repeticion_s(cfg):
     """Cota de la duración de una repetición: las impresiones por turnos.
 
-    Con candado las impresiones van en serie por impresora y cada sección
-    crítica retiene el candado durante la pausa; time.sleep suele excederse
-    ~25 %, de ahí el factor. Sin candado suele ir más rápido (varias personas
-    toman la misma impresora a la vez), pero con pausa 0 la atención es casi
-    secuencial, así que la misma cota sirve de tope para todas las versiones.
+    Cada impresora imprime un documento a la vez (con o sin candado), así
+    que las impresiones van en serie por impresora; cada sección crítica
+    retiene el candado durante la pausa y time.sleep suele excederse ~25 %,
+    de ahí el factor. La misma cota sirve de tope para todas las versiones.
     """
     n, libres = cfg["usuarios"], cfg["impresoras_libres"]
     paginas = [paginas_de(i) for i in range(n)]
@@ -480,8 +487,7 @@ def estimar_repeticion_s(cfg):
     pausa = cfg["pausa_ms"] / 1000
     llegadas = (n - 1) * cfg["llegada_ms"] / 1000
     sobrecarga = SOBRECARGA_SLEEP_S * (3 * n + 2)
-    impresion = max(sum(paginas) * tiempo_pagina / min(n, libres), max(paginas) * tiempo_pagina,
-                    PAGINAS_PREVIO * tiempo_pagina)
+    impresion = max(sum(paginas) * tiempo_pagina / min(n, libres), max(paginas) * tiempo_pagina)
     return 1.3 * (impresion + 2 * (n + 1) * pausa + llegadas) + sobrecarga
 
 
@@ -525,7 +531,7 @@ def simular(config):
     for clave in cfg["versiones"]:
         estadistica = {
             "repeticiones": cfg["repeticiones"], "correctas": 0, "inconsistentes": 0,
-            "con_carrera": 0, "con_documentos_mezclados": 0, "con_orden_roto": 0,
+            "con_carrera": 0, "con_asignadas_de_mas": 0, "con_orden_roto": 0,
             "con_estado_final_incorrecto": 0, "con_personas_sin_imprimir": 0,
         }
         mostrada, numero_mostrado = None, 0
@@ -534,7 +540,7 @@ def simular(config):
             res = r["resumen"]
             estadistica["correctas" if r["correcto"] else "inconsistentes"] += 1
             estadistica["con_carrera"] += res["choques"] > 0
-            estadistica["con_documentos_mezclados"] += res["documentos_mezclados"]
+            estadistica["con_asignadas_de_mas"] += res["asignadas_de_mas"]
             estadistica["con_orden_roto"] += not res["orden_respetado"]
             estadistica["con_estado_final_incorrecto"] += not res["estado_final_correcto"]
             estadistica["con_personas_sin_imprimir"] += res["imprimieron"] < res["total"]

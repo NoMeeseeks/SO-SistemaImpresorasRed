@@ -383,3 +383,15 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
 @media (max-width: 600px) {
   .controles select { grid-column: 1 / -1; }
 }
+
+/* ---------- cuadre: impresoras reales vs lo que cree el programa ---------- */
+
+.cuadre {
+  display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 8px 12px;
+  border-radius: 10px; background: var(--superficie); font-size: .86rem; color: var(--tenue);
+  text-align: center;
+}
+.cuadre.no-cuadra { background: var(--mal-fondo); border: 2px solid var(--mal); }
+.cuadre-aviso { color: var(--mal); font-weight: 600; }
+.contador-recurso.no-cuadra .contador-numero { color: var(--mal); }
+.estado-esperaImpresora .persona-estado { color: var(--aviso); }

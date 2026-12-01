@@ -27,6 +27,8 @@ def texto_operacion(tipo, e):
         return 'asignar("%s") x%d [sin éxito]' % (e["usuario"], d["intentos_fallidos"])
     if op == "esperar":
         return 'asignar("%s") [en la fila, puesto %d]' % (e["usuario"], d["posicion"])
+    if op == "esperar_impresora":
+        return "ir a %s [espera frente a la impresora ocupada]" % d["impresora"]
     if op == "imprimir":
         return "imprimir(%d pág.) [no toca el recurso]" % e["resultado"]
     if tipo == "basico":
@@ -48,10 +50,14 @@ def mostrar(r):
         print(formato % (("%.2f" % fila[0],) + fila[1:]))
     print("  Estado final:   %s" % texto_estado(r["tipo"], r["estado_final"]))
     res = r["resumen"]
-    previos = [p["nombre"] for p in r["personas"] if p["previo"]]
-    nota_previos = ("; %s ya imprimía y devolvió su impresora" % ", ".join(previos)) if previos else ""
-    print("  Imprimieron %d de %d%s; máximo a la vez: %d; orden de llegada %s; estado final %s"
-          % (res["imprimieron"], res["total"], nota_previos, res["max_simultaneos"],
+    if r["tipo"] == "basico":
+        reales = r["estado_inicial"]
+        print("  Impresoras reales: %d; el programa cree que hay libres: %d%s"
+              % (reales, r["estado_final"], "" if r["estado_final"] == reales else "  <-- NO CUADRA"))
+    if res["esperaron_impresora"]:
+        print("  Esperaron frente a una impresora ocupada: %s" % ", ".join(res["esperaron_impresora"]))
+    print("  Imprimieron %d de %d; máximo de impresoras entregadas a la vez: %d; orden de llegada %s; estado final %s"
+          % (res["imprimieron"], res["total"], res["max_simultaneos"],
              "respetado" if res["orden_respetado"] else "NO respetado",
              "correcto" if res["estado_final_correcto"] else "INCORRECTO"))
     for problema in r["problemas"]:
@@ -70,8 +76,8 @@ if __name__ == "__main__":
         "impresoras_libres": argumentos[1] if len(argumentos) > 1 else 1,
         "repeticiones": argumentos[2] if len(argumentos) > 2 else 5,
     }
-    print("%s, %d personas que piden a la vez, %s"
-          % (_plural(config["impresoras_libres"], "impresora libre", "impresoras libres"),
+    print("%s (todas libres al empezar), %d personas que piden a la vez, %s"
+          % (_plural(config["impresoras_libres"], "impresora", "impresoras"),
              config["usuarios"], _plural(config["repeticiones"], "repetición", "repeticiones")))
     datos = simular(config)
     for resultado in datos["resultados"]:

@@ -15,7 +15,7 @@ const LIMITES = window.LIMITES;
 const DEFECTOS = window.DEFECTOS || {};
 const valores = { usuarios: 2, impresoras_libres: 1 };
 const AVANZADOS = ["pausa_ms", "repeticiones", "tiempo_pagina_ms", "reintento_ms", "llegada_ms"];
-const COLORES_HILO = 7;          // El color 7 (gris) se reserva para Pedro (Hilo-0).
+const COLORES_HILO = 7;
 const DURACION_REPRODUCCION_MS = 45000;   // La reproducción completa apunta a ~45 s...
 const PASO_MINIMO_MS = 450;              // ...sin ir más rápido que esto por paso...
 const PASO_MAXIMO_MS = 1500;             // ...ni más lento que esto.
@@ -44,7 +44,7 @@ function numeroHilo(nombreHilo) {
 
 function claseColor(nombreHilo) {
   const n = numeroHilo(nombreHilo);
-  return "hilo-c" + (n === 0 ? 7 : (n - 1) % COLORES_HILO);
+  return "hilo-c" + ((n - 1) % COLORES_HILO);
 }
 
 function lista(nombres) {
@@ -84,6 +84,47 @@ function describir(tipo, estado) {
   if (libres.length === 0) return "todas las impresoras están ocupadas";
   if (libres.length === 1) return `${libres[0]} está libre`;
   return `están libres ${lista(libres)}`;
+}
+
+// Impresoras que existen de verdad: todas empiezan libres.
+function impresorasReales(r) {
+  return r.tipo === "basico" ? r.estado_inicial : Object.keys(r.estado_inicial).length;
+}
+
+// ¿Cuadra lo que dice el programa con las impresoras que hay y las que entregó?
+// Devuelve {resumen, avisos}: avisos vacío = cuadra.
+function cuadre(r, recurso, personas) {
+  const reales = impresorasReales(r);
+  const conImpresora = Object.entries(personas).filter(([, p]) => p.impresora !== null);
+  const entregadas = conImpresora.length;
+  const avisos = [];
+  if (r.tipo === "basico") {
+    if (recurso + entregadas !== reales || recurso > reales || entregadas > reales) {
+      avisos.push(`No cuadra: el programa cree que hay ${plural(recurso, "impresora libre", "impresoras libres")}` +
+        `${entregadas ? ` y entregó ${entregadas}` : ""}, pero solo ${reales === 1 ? "hay 1 impresora" : `hay ${reales} impresoras`}.`);
+    }
+    return {
+      reales, avisos,
+      resumen: `Impresoras reales: ${reales} · el programa cree que hay libres: ${recurso} · entregadas ahora: ${entregadas}`,
+    };
+  }
+  const porImpresora = {};
+  for (const [nombre, p] of conImpresora) (porImpresora[p.impresora] = porImpresora[p.impresora] || []).push(nombre);
+  for (const [imp, anotado] of Object.entries(recurso)) {
+    const tienen = porImpresora[imp] || [];
+    if (tienen.length > 1) {
+      avisos.push(`No cuadra: ${imp} se la entregó a ${lista(tienen)}, pero la lista solo dice ${anotado ? anotado : "libre"}.`);
+    } else if (tienen.length === 1 && anotado !== tienen[0]) {
+      avisos.push(`No cuadra: ${imp} figura ${anotado ? "a nombre de " + anotado : "libre"}, pero la tiene ${tienen[0]}.`);
+    } else if (tienen.length === 0 && anotado) {
+      avisos.push(`No cuadra: ${imp} figura a nombre de ${anotado}, que ya no la tiene.`);
+    }
+  }
+  const ocupadas = Object.values(recurso).filter((u) => u !== null).length;
+  return {
+    reales, avisos,
+    resumen: `Impresoras reales: ${reales} · la lista marca ocupadas: ${ocupadas} · personas con impresora: ${entregadas}`,
+  };
 }
 
 // Lo que ve una persona al revisar antes de devolver su impresora.
@@ -269,15 +310,14 @@ function textoChoque(r, choque, a, b) {
 // evento), texto y, a veces, alerta y carrera (personas implicadas).
 function construirPasos(r, cfg) {
   const pasos = [];
-  const participantes = r.personas.filter((p) => !p.previo);
-  const previos = r.personas.filter((p) => p.previo);
+  const participantes = r.personas;
+  const reales = impresorasReales(r);
   const llegada = cfg.llegada_ms > 0 ? `casi al mismo tiempo (una cada ${cfg.llegada_ms} ms)` : "al mismo tiempo";
-  let inicio = `${participantes.length} personas mandan a imprimir ${llegada}. Al empezar, ${describir(r.tipo, r.estado_inicial)}`;
-  for (const p of previos) {
-    inicio += `; ${p.impresora} la está usando ${p.nombre} desde antes (le quedan ${plural(p.paginas, "página", "páginas")}) y la devolverá cuando termine`;
-  }
-  inicio += ". Cada persona imprime entre 1 y 3 páginas y devuelve la impresora al terminar.";
+  const inicio = `${participantes.length} personas mandan a imprimir ${llegada}. Hay ${plural(reales, "impresora", "impresoras")} ` +
+    `y al empezar ${describir(r.tipo, r.estado_inicial)}. Cada persona imprime entre 1 y 3 páginas y devuelve la impresora al terminar. ` +
+    "Cada impresora imprime un documento a la vez.";
   pasos.push({ tipo: "inicio", t: -1, texto: inicio });
+  const esperoFrente = new Set();
 
   const tomaCandado = r.mutex ? " toma el candado 🔒 y" : "";
   const sueltaCandado = r.mutex ? " Suelta el candado 🔓." : "";
@@ -332,12 +372,25 @@ function construirPasos(r, cfg) {
         pasos.push({ tipo: "toma", t: e.t_fin, e, idx, texto: `${quien} se queda con ${que} y ${cambio}.${sueltaCandado}` });
         break;
       }
+      case "esperar_impresora": {
+        esperoFrente.add(quien);
+        const imp = d.impresora;
+        const nombreImp = reales > 1 || r.tipo === "complejo" ? imp : "la impresora";
+        const asignada = r.tipo === "basico"
+          ? "El contador le dijo que había una impresora libre, pero en realidad estaban todas ocupadas"
+          : `El programa le entregó ${imp}, pero la estaba usando ${lista(d.ocupada_por)}`;
+        pasos.push({ tipo: "esperaImpresora", t: e.t_inicio, e, idx,
+          alerta: `${asignada}: el programa entregó más impresoras de las que hay.`,
+          texto: `${quien} va a imprimir, pero ${nombreImp} está imprimiendo lo de ${lista(d.ocupada_por)}. ` +
+                 "La impresora no mezcla documentos: espera frente a ella hasta que termine." });
+        break;
+      }
       case "imprimir": {
-        const donde = r.tipo === "complejo" ? ` en ${d.impresora}` : "";
-        const persona = r.personas.find((p) => p.nombre === quien);
-        if (persona && persona.previo) break;   // Pedro ya estaba imprimiendo: no hay paso de inicio.
-        pasos.push({ tipo: "imprime", t: e.t_inicio, e, idx,
-          texto: `${quien} empieza a imprimir ${plural(e.resultado, "página", "páginas")}${donde}.` });
+        const donde = r.tipo === "complejo" || reales > 1 ? ` en ${d.impresora}` : "";
+        const texto = esperoFrente.has(quien)
+          ? `La impresora quedó libre: ${quien} por fin empieza a imprimir ${plural(e.resultado, "página", "páginas")}${donde}.`
+          : `${quien} empieza a imprimir ${plural(e.resultado, "página", "páginas")}${donde}.`;
+        pasos.push({ tipo: "imprime", t: e.t_inicio, e, idx, texto });
         break;
       }
       case "liberar": {
@@ -395,11 +448,12 @@ function construirPasos(r, cfg) {
   }
 
   const res = r.resumen;
-  const pedro = previos.find((p) => p.imprimio);
-  let fin = `Fin de la simulación: ${res.imprimieron} de ${res.total} personas imprimieron` +
-    `${pedro ? ` y ${pedro.nombre} devolvió ${pedro.impresora}` : ""}. `;
+  let fin = `Fin de la simulación: ${res.imprimieron} de ${res.total} personas imprimieron. `;
   fin += r.tipo === "basico"
-    ? `El contador marca ${r.estado_final} (empezó en ${r.estado_inicial}).`
+    ? `El contador marca ${r.estado_final} (empezó en ${r.estado_inicial})` +
+      (r.estado_final !== r.estado_inicial
+        ? `: el programa cree tener ${plural(r.estado_final, "impresora libre", "impresoras libres")} y en realidad hay ${reales}.`
+        : ".")
     : `Al final, ${describir(r.tipo, r.estado_final)} (al empezar, ${describir(r.tipo, r.estado_inicial)}).`;
   pasos.push({ tipo: "final", t: Infinity, texto: fin });
   return pasos;
@@ -415,8 +469,7 @@ function estadoEnPaso(r, pasos, i) {
   for (const p of r.personas) {
     personas[p.nombre] = {
       hilo: p.hilo, posicion: null, intentos: 0, progreso: 0, datos: p,
-      estado: p.previo ? "imprime" : "pide",
-      impresora: p.previo ? p.impresora : null,
+      estado: "pide", impresora: null, ocupadaPor: [],
     };
   }
 
@@ -438,6 +491,7 @@ function estadoEnPaso(r, pasos, i) {
         recurso = p.e.despues;
         candado = null;
         break;
+      case "esperaImpresora": persona.estado = "esperaImpresora"; persona.ocupadaPor = p.e.detalle.ocupada_por; break;
       case "imprime": persona.estado = "imprime"; break;
       case "termina": persona.estado = "devuelve"; if (r.mutex) candado = p.e.usuario; break;
       case "devuelve": persona.estado = "listo"; persona.impresora = null; recurso = p.e.despues; candado = null; break;
@@ -458,7 +512,7 @@ function estadoEnPaso(r, pasos, i) {
   const tiempo = pasos[i].t;
   for (const persona of Object.values(personas)) {
     if (persona.estado !== "imprime") continue;
-    const inicio = persona.datos.t_obtiene;
+    const inicio = persona.datos.t_empieza_impresion;
     const fin = persona.datos.t_fin_impresion;
     persona.progreso = fin > inicio ? Math.max(0, Math.min(1, (tiempo - inicio) / (fin - inicio))) : 1;
   }
@@ -467,7 +521,7 @@ function estadoEnPaso(r, pasos, i) {
   const conflicto = new Set(enCarrera);
   if (pasos[i].tipo === "final") (r.resumen.en_conflicto || []).forEach((nombre) => conflicto.add(nombre));
   const mirando = Object.keys(personas).filter((nombre) => personas[nombre].estado === "mira");
-  return { recurso, candado, fila, mirando, personas, conflicto, tiempo };
+  return { recurso, candado, fila, mirando, personas, conflicto, tiempo, cuadre: cuadre(r, recurso, personas) };
 }
 
 // ============================================================
@@ -497,10 +551,8 @@ function cargarEnReproductor(r, cfg) {
 
 function htmlReproductorBase(r) {
   const est = r.estadistica;
-  const participantes = r.personas.filter((p) => !p.previo).length;
-  const previos = r.personas.filter((p) => p.previo).map((p) => p.nombre);
-  const quienes = `${plural(participantes, "persona", "personas")}` +
-    `${previos.length ? ` + ${lista(previos)} (ya imprimía)` : ""} · ${plural(r.personas.length, "hilo", "hilos")}`;
+  const quienes = `${plural(r.personas.length, "persona", "personas")} · ` +
+    `${plural(impresorasReales(r), "impresora", "impresoras")} · ${plural(r.personas.length, "hilo", "hilos")}`;
   const nota = est.repeticiones > 1
     ? ` · se muestra la repetición ${r.repeticion_mostrada} de ${est.repeticiones}${r.correcto ? "" : " (una de las que salió mal)"}`
     : "";
@@ -601,17 +653,26 @@ function dibujar() {
   $('[data-accion="final"]').disabled = i === pasos.length - 1;
 }
 
+// Bajo la cantidad de impresoras: las reales, las que el programa cree y las que entregó.
+function htmlCuadre(c) {
+  const avisos = c.avisos.map((a) => `<span class="cuadre-aviso">⚠️ ${escapar(a)}</span>`).join("");
+  return `<div class="cuadre${c.avisos.length ? " no-cuadra" : ""}">
+      <span class="cuadre-resumen">${escapar(c.resumen)}</span>${avisos}
+    </div>`;
+}
+
 function htmlRecurso(r, est, paso) {
   const estado = est.recurso;
   const cambio = paso.e && (paso.tipo === "toma" || paso.tipo === "devuelve");
   if (r.tipo === "basico") {
     const iconos = estado > 0 ? "🖨️".repeat(Math.min(estado, 10)) : "—";
-    return `<div class="contador-recurso${cambio ? " pulso" : ""}">
+    return `<div class="contador-recurso${cambio ? " pulso" : ""}${est.cuadre.avisos.length ? " no-cuadra" : ""}">
         <span class="contador-numero">${estado}</span>
         <span>impresora${estado === 1 ? "" : "s"} libre${estado === 1 ? "" : "s"}</span>
         <span class="iconos" aria-hidden="true">${iconos}</span>
       </div>
-      <code class="codigo-estado">libres = ${estado}</code>`;
+      <code class="codigo-estado">libres = ${estado}</code>
+      ${htmlCuadre(est.cuadre)}`;
   }
   const esFinal = paso.tipo === "final";
   const enConflictoFinal = new Set(esFinal ? (r.resumen.impresoras_en_conflicto || []) : []);
@@ -624,7 +685,7 @@ function htmlRecurso(r, est, paso) {
       <span>${usr === null ? "libre" : "la tiene " + escapar(usr)}</span>
     </div>`;
   }).join("");
-  return `<div class="impresoras">${filas}</div>`;
+  return `<div class="impresoras">${filas}</div>${htmlCuadre(est.cuadre)}`;
 }
 
 function htmlFila(r, cfg, est) {
@@ -648,6 +709,7 @@ const ESTADOS_PERSONA = {
   revisa: ["👀", "Revisando la información"],
   tiene: ["🖨️", "Tiene"],
   imprime: ["🖨️", "Imprimiendo"],
+  esperaImpresora: ["⏸️", "Esperando frente a la impresora"],
   devuelve: ["↩️", "Devolviendo la impresora"],
   listo: ["✅", "Listo: ya imprimió"],
   rindio: ["😞", "Se rindió sin imprimir"],
@@ -659,6 +721,10 @@ function htmlPersona(nombre, p, enConflicto, esActual) {
   if (p.estado === "fila") texto += ` (puesto ${p.posicion})`;
   if (p.estado === "mira") texto += ` (${plural(p.intentos, "vez", "veces")})`;
   if (p.estado === "tiene") texto = `Tiene ${p.impresora}`;
+  if (p.estado === "esperaImpresora") {
+    const donde = p.impresora && p.impresora !== "una impresora" ? ` ${p.impresora}` : " la impresora";
+    texto = `Espera frente a${donde}: imprime lo de ${lista(p.ocupadaPor)}`;
+  }
   if (p.estado === "imprime") {
     const pagina = Math.min(p.datos.paginas, Math.floor(p.progreso * p.datos.paginas) + 1);
     texto = `Imprimiendo página ${pagina} de ${p.datos.paginas}` +
@@ -666,9 +732,7 @@ function htmlPersona(nombre, p, enConflicto, esActual) {
   }
   const barra = p.estado === "imprime"
     ? `<span class="barra" aria-hidden="true"><span style="width:${Math.round(p.progreso * 100)}%"></span></span>` : "";
-  const extra = p.datos.previo
-    ? `ya imprimía · ${plural(p.datos.paginas, "página", "páginas")}`
-    : plural(p.datos.paginas, "página", "páginas");
+  const extra = plural(p.datos.paginas, "página", "páginas");
   return `<div class="persona estado-${p.estado}${enConflicto ? " conflicto" : ""}${esActual ? " activa" : ""}">
     <span class="avatar ${claseColor(p.hilo)}">${escapar(nombre.charAt(0))}</span>
     <span class="persona-datos">
@@ -682,7 +746,7 @@ function htmlPersona(nombre, p, enConflicto, esActual) {
 
 const TITULOS_FALLO = {
   carrera: "⚠️ Condición de carrera: dos personas cambiaron la información a la vez",
-  mezclados: "⚠️ Dos personas usaron la misma impresora a la vez",
+  de_mas: "⚠️ El programa entregó más impresoras de las que hay",
   estado_final: "⚠️ Se perdió una actualización: el recurso no volvió a su estado inicial",
   liberacion: "⚠️ Se devolvió una impresora que ya no era suya",
   orden: "⚠️ Sin fila no hay turnos: no se respetó el orden de llegada",
@@ -692,8 +756,8 @@ const TITULOS_FALLO = {
 function tituloVeredicto(r) {
   if (r.correcto) return r.mutex ? "✅ Todas imprimieron, por turnos y en orden" : "✅ Esta vez salió bien, pero fue casualidad";
   const motivos = r.resumen.motivos || [];
-  if (motivos[0] === "carrera" && motivos.includes("mezclados")) {
-    return "⚠️ Condición de carrera: dos personas usaron la misma impresora a la vez";
+  if (motivos[0] === "carrera" && motivos.includes("de_mas")) {
+    return "⚠️ Condición de carrera: el programa entregó la misma impresora a varias personas";
   }
   return TITULOS_FALLO[motivos[0]] || "⚠️ Algo salió mal";
 }
@@ -702,13 +766,11 @@ function tituloVeredicto(r) {
 function explicacion(r, cfg) {
   const res = r.resumen;
   const motivos = res.motivos || [];
-  const pedro = r.personas.find((p) => p.previo);
-  const notaPedro = pedro && pedro.imprimio
-    ? ` ${pedro.nombre}, que ya imprimía en ${pedro.impresora}, terminó sus páginas y también la devolvió.` : "";
   if (r.correcto && r.mutex) {
-    return `Las ${res.total} personas imprimieron.${notaPedro} El candado hizo que revisaran y actualizaran la información por turnos, ` +
+    return `Las ${res.total} personas imprimieron. El candado hizo que revisaran y actualizaran la información por turnos, ` +
       "y quien no encontró impresora se puso en la fila y fue avisada cuando alguien devolvió la suya. " +
-      "Nunca hubo dos personas en la misma impresora, se respetó el orden de llegada y al final todas las impresoras quedaron libres. " +
+      "El programa nunca entregó más impresoras de las que hay, nadie tuvo que esperar frente a una impresora ocupada, " +
+      "se respetó el orden de llegada y al final todas las impresoras quedaron libres. " +
       "Esto es el mutex + la variable de condición (threading.Condition) + la fila FIFO: un semáforo con turnos.";
   }
   if (r.correcto) {
@@ -733,10 +795,17 @@ function explicacion(r, cfg) {
     }
     frases.push(mayuscula(partes.join("; ")) + ".");
   }
-  if (res.documentos_mezclados) frases.push("Imprimieron a la vez en la misma impresora: sus documentos se mezclaron.");
+  if (res.asignadas_de_mas) {
+    const esperaron = res.esperaron_impresora || [];
+    frases.push("El programa entregó la misma impresora a varias personas a la vez" +
+      (esperaron.length
+        ? `; como cada impresora imprime un documento a la vez, ${lista(esperaron)} ${esperaron.length > 1 ? "tuvieron" : "tuvo"} que esperar frente a ella.`
+        : "."));
+  }
   if (!res.estado_final_correcto) {
     frases.push(r.tipo === "basico"
-      ? `El contador quedó en ${r.estado_final} en vez de ${r.estado_inicial}.`
+      ? `El contador quedó en ${r.estado_final} en vez de ${r.estado_inicial}: el programa cree tener ` +
+        `${plural(r.estado_final, "impresora libre", "impresoras libres")} y en realidad hay ${r.estado_inicial}.`
       : "Alguna impresora quedó a nombre de alguien que ya terminó.");
   }
   if (motivos.includes("liberacion")) frases.push("Al devolver, alguien borró un nombre que ya no era el suyo.");
@@ -747,7 +816,7 @@ function explicacion(r, cfg) {
   if (motivos.includes("sin_imprimir")) {
     frases.push(`Alguien agotó el tiempo máximo de espera de la simulación (${cfg.tiempo_limite_s} s) y se fue sin imprimir.`);
   }
-  if (motivos.includes("carrera") && !res.documentos_mezclados && res.estado_final_correcto && !motivos.includes("liberacion")) {
+  if (motivos.includes("carrera") && !res.asignadas_de_mas && res.estado_final_correcto && !motivos.includes("liberacion")) {
     frases.push("Esta vez los cambios perdidos se compensaron por casualidad, pero el resultado dependió del orden en que corrieron los hilos.");
   }
   return frases.join(" ") || "La información compartida quedó inconsistente: revisa la lista de problemas.";
@@ -756,26 +825,28 @@ function explicacion(r, cfg) {
 function htmlVeredicto(r, cfg) {
   const est = r.estadistica;
   const res = r.resumen;
-  const orden = r.personas.filter((p) => p.t_obtiene !== null && !p.previo)
+  const orden = r.personas.filter((p) => p.t_obtiene !== null)
     .sort((a, b) => a.t_obtiene - b.t_obtiene).map((p) => p.nombre);
-  const pedro = r.personas.find((p) => p.previo);
-  const notaPedro = pedro && pedro.imprimio
-    ? `; ${pedro.nombre} terminó sus ${plural(pedro.paginas, "página", "páginas")} y devolvió ${pedro.impresora}` : "";
+  const reales = impresorasReales(r);
+  const esperaron = res.esperaron_impresora || [];
   const todas = res.imprimieron === res.total;
   const secuencia = orden.length ? ` (${orden.join(" → ")})` : "";
   // Lista de verificación: [cumplido, texto si se cumple, texto si no]
   const criterios = [
-    [todas, `Las ${res.total} personas imprimieron${secuencia}${notaPedro}`,
-      `Solo imprimieron ${res.imprimieron} de ${res.total}${secuencia}${notaPedro}`],
-    [!res.documentos_mezclados,
-      r.tipo === "basico" ? "Nunca hubo más personas imprimiendo que impresoras" : "Nunca hubo más de 1 persona en la misma impresora",
-      r.tipo === "basico"
-        ? `Hubo ${res.max_simultaneos} personas imprimiendo a la vez con ${cfg.impresoras_libres === 1 ? "una sola impresora" : `solo ${cfg.impresoras_libres} impresoras`}`
-        : `Hubo ${res.max_simultaneos} personas a la vez en la misma impresora`],
+    [todas, `Las ${res.total} personas imprimieron${secuencia}`,
+      `Solo imprimieron ${res.imprimieron} de ${res.total}${secuencia}`],
+    [!res.asignadas_de_mas,
+      r.tipo === "basico" ? "El programa nunca entregó más impresoras de las que hay" : "El programa nunca entregó la misma impresora a 2 personas",
+      (r.tipo === "basico"
+        ? `El programa entregó ${res.max_simultaneos} impresoras a la vez y ${reales === 1 ? "solo hay 1" : `solo hay ${reales}`}`
+        : `El programa entregó la misma impresora a ${res.max_simultaneos} personas a la vez`) +
+      (esperaron.length ? ` (${lista(esperaron)} ${esperaron.length > 1 ? "esperaron" : "esperó"} frente a la impresora ocupada)` : "")],
     [res.orden_respetado, "Se respetó el orden de llegada", "No se respetó el orden de llegada"],
     [res.estado_final_correcto,
       r.tipo === "basico" ? `Al final el contador volvió a ${r.estado_inicial}` : "Al final todas las impresoras quedaron libres",
-      r.tipo === "basico" ? `Al final el contador quedó en ${r.estado_final} en vez de ${r.estado_inicial}` : "Al final quedaron impresoras a nombre de alguien"],
+      r.tipo === "basico"
+        ? `Al final el contador quedó en ${r.estado_final} en vez de ${r.estado_inicial}: cree tener ${r.estado_final} libre${r.estado_final === 1 ? "" : "s"} y hay ${r.estado_inicial}`
+        : "Al final quedaron impresoras a nombre de alguien"],
     [res.choques === 0, "Nadie cambió la información a la vez que otra persona",
       `Dos personas cambiaron la información a la vez (${plural(res.choques, "vez", "veces")})`],
   ];
@@ -783,7 +854,7 @@ function htmlVeredicto(r, cfg) {
   const repeticion = est.repeticiones > 1
     ? `<p class="repeticiones">🔁 Repetimos esta simulación <strong>${est.repeticiones} veces</strong>: ` +
       `salió mal <strong>${est.inconsistentes}</strong> ${est.inconsistentes === 1 ? "vez" : "veces"}` +
-      (est.con_documentos_mezclados ? ` (documentos mezclados en ${est.con_documentos_mezclados})` : "") + ".</p>"
+      (est.con_asignadas_de_mas ? ` (entregó impresoras de más en ${est.con_asignadas_de_mas})` : "") + ".</p>"
     : "";
   const problemas = r.problemas.length
     ? `<ul class="problemas">${r.problemas.map((p) => `<li>${escapar(p.texto)}</li>`).join("")}</ul>` : "";
@@ -872,6 +943,8 @@ function operacionYFase(r, e) {
       return [`asignar("${e.usuario}") ×${d.intentos_fallidos}`, "consultas sin éxito (espera activa)"];
     case "esperar":
       return [`asignar("${e.usuario}")`, `espera en la fila (puesto ${d.posicion})${d.rindio ? ", se rindió" : ""}`];
+    case "esperar_impresora":
+      return [`ir a ${d.impresora}`, "espera frente a la impresora ocupada (no toca el recurso compartido)"];
     case "imprimir":
       return [`imprimir(${plural(e.resultado, "página", "páginas")})`, "no toca el recurso compartido"];
     case "liberar":
@@ -915,6 +988,9 @@ function htmlDetalleTecnico(r) {
       if (e.operacion === "asignar" || e.operacion === "liberar") {
         bloques.push(`<div class="lt-sc ${claseColor(p.hilo)}" style="left:${pos(e.t_inicio)};width:${ancho(e.t_inicio, e.t_fin, 0.4)}"
              title="Sección crítica (${e.operacion}): ${ms(e.t_inicio)} → ${ms(e.t_fin)}"></div>`);
+      } else if (e.operacion === "esperar_impresora") {
+        bloques.push(`<div class="lt-espera lt-espera-impresora" style="left:${pos(e.t_inicio)};width:${ancho(e.t_inicio, e.t_fin)}"
+             title="Esperando frente a ${escapar(e.detalle.impresora)} (imprimía lo de ${escapar(lista(e.detalle.ocupada_por))}): ${ms(e.t_fin - e.t_inicio)}"></div>`);
       } else if (e.operacion === "imprimir") {
         bloques.push(`<div class="lt-imp ${claseColor(p.hilo)}" style="left:${pos(e.t_inicio)};width:${ancho(e.t_inicio, e.t_fin)}"
              title="Imprimiendo ${plural(e.resultado, "página", "páginas")}: ${ms(e.t_inicio)} → ${ms(e.t_fin)}"></div>`);
@@ -930,6 +1006,7 @@ function htmlDetalleTecnico(r) {
   const filas = r.eventos.map((e, i) => {
     const [operacion, fase] = operacionYFase(r, e);
     const modifica = e.operacion === "asignar" || e.operacion === "liberar";
+    const noToca = e.operacion === "imprimir" || e.operacion === "esperar_impresora";
     const celdaFila = r.mutex
       ? `<td class="pequeno">${(() => { const f = filaEn(r, e.t_inicio); return f.length ? escapar(f.join(" → ")) : '<span class="tenue">—</span>'; })()}</td>`
       : "";
@@ -938,9 +1015,9 @@ function htmlDetalleTecnico(r) {
       <td><span class="punto ${claseColor(e.hilo)}"></span><strong>${escapar(e.hilo)}</strong>
           <div class="tenue pequeno">${escapar(e.usuario)} · id ${e.id_hilo}</div></td>
       <td><code>${escapar(operacion)}</code><div class="tenue pequeno">${escapar(fase)}</div></td>
-      <td>${e.operacion === "imprimir" ? '<span class="tenue">sin cambios</span>' : htmlEstado(r.tipo, e.antes)}</td>
+      <td>${noToca ? '<span class="tenue">sin cambios</span>' : htmlEstado(r.tipo, e.antes)}</td>
       <td class="${e.exito ? "res-ok" : "res-no"}">${escapar(e.resultado_texto)}</td>
-      <td>${e.operacion === "imprimir" ? '<span class="tenue">sin cambios</span>' : htmlEstado(r.tipo, e.despues, modifica ? e.antes : undefined)}${e.operacion === "esperar" ? `<div class="tenue pequeno">al salir de la fila (t = ${ms(e.t_fin)})</div>` : ""}</td>
+      <td>${noToca ? '<span class="tenue">sin cambios</span>' : htmlEstado(r.tipo, e.despues, modifica ? e.antes : undefined)}${e.operacion === "esperar" ? `<div class="tenue pequeno">al salir de la fila (t = ${ms(e.t_fin)})</div>` : ""}</td>
       ${celdaFila}
       <td class="tenue pequeno tiempo">${ms(e.t_inicio)} → ${ms(e.t_fin)}</td>
     </tr>`;
@@ -953,7 +1030,7 @@ function htmlDetalleTecnico(r) {
     <p class="lt-leyenda">
       <span class="muestra sc"></span> en la sección crítica (revisa → actualiza)
       <span class="muestra imp"></span> imprimiendo
-      <span class="muestra espera"></span> esperando (fila, candado o preguntando)
+      <span class="muestra espera"></span> esperando (fila, candado, preguntando o frente a una impresora ocupada)
     </p>
 
     <h4>Ejecución de los hilos</h4>
@@ -1024,7 +1101,7 @@ function htmlComparacion(datos) {
     const bien = est.inconsistentes === 0;
     const detalles = [];
     if (est.con_carrera) detalles.push(`condición de carrera en ${est.con_carrera}`);
-    if (est.con_documentos_mezclados) detalles.push(`documentos mezclados en ${est.con_documentos_mezclados}`);
+    if (est.con_asignadas_de_mas) detalles.push(`impresoras entregadas de más en ${est.con_asignadas_de_mas}`);
     if (est.con_orden_roto) detalles.push(`orden de llegada roto en ${est.con_orden_roto}`);
     if (est.con_estado_final_incorrecto) detalles.push(`estado final incorrecto en ${est.con_estado_final_incorrecto}`);
     if (est.con_personas_sin_imprimir) detalles.push(`alguien sin imprimir en ${est.con_personas_sin_imprimir}`);
@@ -1043,8 +1120,9 @@ function htmlComparacion(datos) {
   const conFalla = porClave.basico_mutex.estadistica.inconsistentes + porClave.complejo_mutex.estadistica.inconsistentes;
   let conclusion = "Compara las columnas: el candado y la fila son lo que marca la diferencia.";
   if (sinFalla > 0 && conFalla === 0) {
-    conclusion = "Sin candado el programa falla, sin importar cómo guarde la información: hay personas imprimiendo a la vez " +
-      "en la misma impresora, se pierden actualizaciones y nadie garantiza el turno. Con candado y fila " +
+    conclusion = "Sin candado el programa falla, sin importar cómo guarde la información: entrega la misma impresora a " +
+      "varias personas (que terminan esperando frente a ella), se pierden actualizaciones, termina creyendo tener " +
+      "impresoras que no existen y nadie garantiza el turno. Con candado y fila " +
       "funciona siempre: cada persona espera su turno, imprime y devuelve la impresora.";
   } else if (sinFalla === 0) {
     conclusion = "Con esta configuración no apareció el error. Prueba subir el tiempo entre revisar y actualizar " +
@@ -1054,7 +1132,7 @@ function htmlComparacion(datos) {
   return `
     <p class="sobretitulo">Comparación</p>
     <h2>Las 4 combinaciones</h2>
-    <p class="tenue pequeno">${plural(cfg.usuarios, "persona", "personas")} · ${plural(cfg.impresoras_libres, "impresora libre", "impresoras libres")} ·
+    <p class="tenue pequeno">${plural(cfg.usuarios, "persona", "personas")} · ${plural(cfg.impresoras_libres, "impresora", "impresoras")} ·
       cada combinación se repitió ${plural(cfg.repeticiones, "vez", "veces")}</p>
     <div class="matriz">
       <div></div>

@@ -22,7 +22,7 @@ def persona(nombre, orden, t_consulta, t_revisa, t_obtiene, t_libera,
             impresora=None, t_rendicion=None, t_solicitud=None):
     return {
         "nombre": nombre, "hilo": "Hilo-%d" % (orden or 0), "orden_llegada": orden,
-        "previo": orden is None, "impresora": impresora, "imprimio": t_libera is not None,
+        "impresora": impresora, "imprimio": t_libera is not None,
         "t_solicitud": t_consulta if t_solicitud is None else t_solicitud,
         "t_consulta": t_consulta, "t_revisa": t_revisa, "t_obtiene": t_obtiene,
         "t_libera": t_libera, "t_rendicion": t_rendicion,
@@ -81,7 +81,7 @@ class ValidacionBasico(unittest.TestCase):
         ]
         correcto, problemas, resumen, choques = validar("basico", 1, 2, personas, 1, eventos)
         self.assertFalse(correcto)
-        self.assertEqual(tipos(problemas), ["carrera", "mezclados", "estado_final"])
+        self.assertEqual(tipos(problemas), ["carrera", "de_mas", "estado_final"])
         self.assertEqual(len(choques), 1)
         self.assertEqual(choques[0]["tipo"], "asignar/asignar")
         self.assertEqual(resumen["max_simultaneos"], 2)
@@ -166,25 +166,24 @@ class ValidacionBasico(unittest.TestCase):
 class ValidacionComplejo(unittest.TestCase):
 
     def test_doble_asignacion_de_la_misma_impresora(self):
-        inicial = {"IMP-1": "Pedro", "IMP-2": None}
-        personas = [persona("Pedro", None, None, None, 0, 90, "IMP-1"),
-                    persona("Ana", 1, 0, 0, 10, 40, "IMP-2"),
-                    persona("Luis", 2, 0.1, 0.1, 10.1, 60, "IMP-2")]
+        inicial = {"IMP-1": None}
+        personas = [persona("Ana", 1, 0, 0, 10, 40, "IMP-1"),
+                    persona("Luis", 2, 0.1, 0.1, 10.1, 60, "IMP-1")]
         eventos = [
-            evento("Ana", "asignar", inicial, "IMP-2", {"IMP-1": "Pedro", "IMP-2": "Ana"}, 0, 10),
-            evento("Luis", "asignar", inicial, "IMP-2", {"IMP-1": "Pedro", "IMP-2": "Luis"}, 0.1, 10.1),
-            evento("Ana", "liberar", {"IMP-1": "Pedro", "IMP-2": "Luis"}, "IMP-2",
-                   {"IMP-1": "Pedro", "IMP-2": None}, 30, 40, {"impresora": "IMP-2"}),
-            evento("Luis", "liberar", {"IMP-1": "Pedro", "IMP-2": None}, "IMP-2",
-                   {"IMP-1": "Pedro", "IMP-2": None}, 50, 60, {"impresora": "IMP-2"}),
-            evento("Pedro", "liberar", {"IMP-1": "Pedro", "IMP-2": None}, "IMP-1",
-                   {"IMP-1": None, "IMP-2": None}, 80, 90, {"impresora": "IMP-1"}),
+            evento("Ana", "asignar", inicial, "IMP-1", {"IMP-1": "Ana"}, 0, 10),
+            evento("Luis", "asignar", inicial, "IMP-1", {"IMP-1": "Luis"}, 0.1, 10.1),
+            evento("Luis", "esperar_impresora", None, "IMP-1", None, 10.1, 30,
+                   {"impresora": "IMP-1", "ocupada_por": ["Ana"]}),
+            evento("Ana", "liberar", {"IMP-1": "Luis"}, "IMP-1", {"IMP-1": None}, 30, 40, {"impresora": "IMP-1"}),
+            evento("Luis", "liberar", {"IMP-1": None}, "IMP-1", {"IMP-1": None}, 50, 60, {"impresora": "IMP-1"}),
         ]
-        final = {"IMP-1": None, "IMP-2": None}
+        final = {"IMP-1": None}
         correcto, problemas, resumen, choques = validar("complejo", inicial, final, personas, 1, eventos)
         self.assertFalse(correcto)
-        self.assertEqual(tipos(problemas), ["carrera", "mezclados", "liberacion", "liberacion"])
-        self.assertEqual(resumen["impresoras_en_conflicto"], ["IMP-2"])
+        self.assertEqual(tipos(problemas), ["carrera", "de_mas", "liberacion", "liberacion"])
+        self.assertIn("Luis tuvo que esperar frente a ella", problemas[1]["texto"])
+        self.assertEqual(resumen["esperaron_impresora"], ["Luis"])
+        self.assertEqual(resumen["impresoras_en_conflicto"], ["IMP-1"])
         self.assertEqual(sorted(resumen["en_conflicto"]), ["Ana", "Luis"])
         self.assertEqual(len(choques), 1)
         self.assertTrue(resumen["estado_final_correcto"])
@@ -198,16 +197,13 @@ class ValidacionComplejo(unittest.TestCase):
         self.assertEqual(len(_choques("basico", [a, b])), 1)
 
     def test_impresora_que_queda_a_nombre_de_alguien(self):
-        inicial = {"IMP-1": "Pedro", "IMP-2": None}
+        inicial = {"IMP-1": None, "IMP-2": None}
         final = {"IMP-1": None, "IMP-2": "Ana"}
-        personas = [persona("Pedro", None, None, None, 0, 50, "IMP-1"),
-                    persona("Ana", 1, 0, 0, 10, 40, "IMP-2")]
+        personas = [persona("Ana", 1, 0, 0, 10, 40, "IMP-2")]
         eventos = [
-            evento("Ana", "asignar", inicial, "IMP-2", {"IMP-1": "Pedro", "IMP-2": "Ana"}, 0, 10),
-            evento("Ana", "liberar", {"IMP-1": "Pedro", "IMP-2": "Ana"}, "IMP-2",
-                   {"IMP-1": "Pedro", "IMP-2": "Ana"}, 30, 40, {"impresora": "IMP-2"}),
-            evento("Pedro", "liberar", {"IMP-1": "Pedro", "IMP-2": "Ana"}, "IMP-1",
-                   {"IMP-1": None, "IMP-2": "Ana"}, 40, 50, {"impresora": "IMP-1"}),
+            evento("Ana", "asignar", inicial, "IMP-2", {"IMP-1": None, "IMP-2": "Ana"}, 0, 10),
+            evento("Ana", "liberar", {"IMP-1": None, "IMP-2": "Ana"}, "IMP-2",
+                   {"IMP-1": None, "IMP-2": "Ana"}, 30, 40, {"impresora": "IMP-2"}),
         ]
         _, problemas, resumen, _ = validar("complejo", inicial, final, personas, 1, eventos)
         self.assertEqual(tipos(problemas), ["estado_final"])
@@ -228,13 +224,14 @@ class VersionesSincronizadas(unittest.TestCase):
                                      (r["clave"], usuarios, libres, llegada, r["problemas"]))
                     self.assertEqual(r["resumen"]["imprimieron"], r["resumen"]["total"])
                     self.assertTrue(r["resumen"]["estado_final_correcto"])
+                    self.assertEqual(r["resumen"]["esperaron_impresora"], [])
 
     def test_sin_mutex_detecta_la_carrera(self):
         datos = simular({"versiones": ["basico_sin", "complejo_sin"], "usuarios": 2,
                          "impresoras_libres": 1, "repeticiones": 5, "pausa_ms": 20})
         for r in datos["resultados"]:
             self.assertGreater(r["estadistica"]["con_carrera"], 0, r["clave"])
-            self.assertGreater(r["estadistica"]["con_documentos_mezclados"], 0, r["clave"])
+            self.assertGreater(r["estadistica"]["con_asignadas_de_mas"], 0, r["clave"])
 
     def test_todas_las_versiones_tienen_la_misma_interfaz(self):
         for clave in VERSIONES:
@@ -253,18 +250,43 @@ class VersionesSincronizadas(unittest.TestCase):
             for _ in range(3):
                 r = simular({"versiones": [clave], "usuarios": 8, "impresoras_libres": 1,
                              "repeticiones": 1, "llegada_ms": 3, "tiempo_pagina_ms": 5})["resultados"][0]
-                personas = sorted((p for p in r["personas"] if not p["previo"]),
-                                  key=lambda p: p["t_solicitud"])
+                personas = sorted(r["personas"], key=lambda p: p["t_solicitud"])
                 obtienen = [p["t_obtiene"] for p in personas]
                 self.assertEqual(obtienen, sorted(obtienen), (clave, [p["nombre"] for p in personas]))
                 self.assertEqual([p["orden_llegada"] for p in personas], list(range(1, 9)))
 
-    def test_pedro_no_cuenta_entre_quienes_piden(self):
-        r = simular({"versiones": ["complejo_mutex"], "usuarios": 2, "impresoras_libres": 1,
-                     "repeticiones": 1})["resultados"][0]
-        self.assertEqual(r["resumen"]["total"], 2)
-        self.assertEqual(r["resumen"]["imprimieron"], 2)
-        self.assertTrue(r["resumen"]["previos_terminaron"])
+    def test_lista_con_nombres_empieza_vacia(self):
+        # Todas las impresoras empiezan libres y al final vuelven a estarlo:
+        # la lista tiene exactamente las impresoras configuradas.
+        for libres in (1, 3):
+            r = simular({"versiones": ["complejo_mutex"], "usuarios": 2, "impresoras_libres": libres,
+                         "repeticiones": 1})["resultados"][0]
+            esperado = {"IMP-%d" % (i + 1): None for i in range(libres)}
+            self.assertEqual(r["estado_inicial"], esperado)
+            self.assertEqual(r["estado_final"], esperado)
+            self.assertEqual(r["resumen"]["total"], 2)
+            self.assertEqual(r["resumen"]["imprimieron"], 2)
+
+    def test_la_impresora_imprime_un_documento_a_la_vez(self):
+        # Ni sin candado dos personas imprimen a la vez en la misma impresora:
+        # la segunda espera frente a ella.
+        for clave in VERSIONES:
+            r = simular({"versiones": [clave], "usuarios": 4, "impresoras_libres": 1,
+                         "repeticiones": 1, "pausa_ms": 20})["resultados"][0]
+            impresiones = [(e["t_inicio"], e["t_fin"], e["usuario"])
+                           for e in r["eventos"] if e["operacion"] == "imprimir"]
+            self.assertEqual(len(impresiones), 4, clave)
+            self.assertEqual(_maximo_simultaneo(impresiones)[0], 1, (clave, impresiones))
+
+    def test_sin_candado_el_contador_cree_tener_impresoras_que_no_hay(self):
+        # 3 personas, 1 impresora: las 3 se la quedan, dos esperan frente a
+        # ella y al devolverla el contador termina por encima de 1.
+        r = simular({"versiones": ["basico_sin"], "usuarios": 3, "impresoras_libres": 1,
+                     "repeticiones": 1, "pausa_ms": 20, "llegada_ms": 0})["resultados"][0]
+        self.assertGreater(r["estado_final"], 1)
+        self.assertTrue(r["resumen"]["asignadas_de_mas"])
+        self.assertTrue(r["resumen"]["esperaron_impresora"])
+        self.assertIn("cree tener", " ".join(p["texto"] for p in r["problemas"]))
 
     def test_consola_muestra_reintentos_y_filas(self):
         import io
